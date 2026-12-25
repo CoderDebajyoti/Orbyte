@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" width="640" height="400" role="img" aria-label="Cryptographic verification rings">
+  <rect width="640" height="400" fill="#F4F3EF" />
+  <circle cx="320" cy="200" r="130" fill="none" stroke="#111111" stroke-width="1.5" />
+  <circle cx="320" cy="200" r="95" fill="none" stroke="#111111" stroke-width="1.5" stroke-dasharray="8 6" />
+  <circle cx="320" cy="200" r="60" fill="#FFFFFF" stroke="#111111" stroke-width="2" />
+  <rect x="306" y="186" width="28" height="28" fill="#C84B11" />
+  <line x1="120" y1="200" x2="190" y2="200" stroke="#111111" stroke-width="1.5" />
+  <line x1="450" y1="200" x2="520" y2="200" stroke="#111111" stroke-width="1.5" />
+</svg>

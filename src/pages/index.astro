@@ -1,0 +1,82 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Header from '../components/Header.astro';
+import Hero from '../components/Hero.astro';
+import Sidebar from '../components/Sidebar.astro';
+import FeaturedArticle from '../components/FeaturedArticle.astro';
+import ArticleGrid from '../components/ArticleGrid.astro';
+import Footer from '../components/Footer.astro';
+import { FEATURED_ARTICLE, LATEST_ARTICLES } from '../data/articles';
+import { SITE } from '../data/site';
+---
+
+<BaseLayout
+  title={`${SITE.name} — ${SITE.tagline}`}
+  description={SITE.description}
+>
+  <Header />
+
+  <main id="main-content" class="home-main">
+    <div class="container home-layout">
+      <div class="home-layout__intro">
+        <Hero />
+      </div>
+
+      <div class="home-layout__sidebar">
+        <Sidebar />
+      </div>
+
+      <div class="home-layout__feed">
+        <FeaturedArticle article={FEATURED_ARTICLE} />
+        <ArticleGrid articles={LATEST_ARTICLES} />
+      </div>
+    </div>
+  </main>
+
+  <Footer />
+</BaseLayout>
+
+<style>
+  .home-main {
+    padding-block: clamp(1.75rem, 3.2vw, 2.5rem) var(--space-section);
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .home-layout {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1.5rem;
+  }
+
+  @media (min-width: 768px) {
+    .home-layout {
+      grid-template-columns: minmax(0, 1.85fr) minmax(15rem, 1fr);
+      grid-template-rows: auto 1fr;
+      gap: 0 2.25rem;
+      align-items: start;
+    }
+
+    .home-layout__intro {
+      grid-column: 1;
+      grid-row: 1;
+    }
+
+    .home-layout__feed {
+      grid-column: 1;
+      grid-row: 2;
+    }
+
+    .home-layout__sidebar {
+      grid-column: 2;
+      grid-row: 1 / span 2;
+      align-self: start;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .home-layout {
+      grid-template-columns: minmax(0, 2.05fr) minmax(16.5rem, 1fr);
+      gap: 0 3.25rem;
+    }
+  }
+</style>

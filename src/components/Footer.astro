@@ -1,0 +1,154 @@
+---
+import { SITE, TECHNOLOGY_CATEGORIES } from '../data/site';
+import AiDisclosure from './AiDisclosure.astro';
+
+const currentYear = new Date().getFullYear();
+---
+
+<footer class="site-footer">
+  <div class="container">
+    <div class="site-footer__top">
+      <div class="site-footer__brand">
+        <a href="/" class="site-footer__logo">{SITE.name}</a>
+        <p class="site-footer__tagline">{SITE.tagline}</p>
+        <AiDisclosure variant="footer" />
+      </div>
+
+      <div class="site-footer__nav-group">
+        <div class="site-footer__col">
+          <h2 class="site-footer__heading">Publication</h2>
+          <ul class="site-footer__list">
+            <li><a href="/">Home</a></li>
+            <li><a href="/#featured-article">Primary Article</a></li>
+            <li><a href="/#latest-articles">Latest Articles</a></li>
+            <li><a href="/#publication-info">About</a></li>
+            <li>
+              <a
+                href={SITE.portfolioUrl}
+                data-placeholder={!SITE.portfolioUrlConfigured ? 'true' : undefined}
+              >
+                Portfolio
+              </a>
+            </li>
+          </ul>
+        </div>
+
+        <div class="site-footer__col">
+          <h2 class="site-footer__heading">Technology</h2>
+          <ul class="site-footer__list">
+            {
+              TECHNOLOGY_CATEGORIES.map((category) => (
+                <li>
+                  <a href={category.href}>{category.name}</a>
+                </li>
+              ))
+            }
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="site-footer__bottom">
+      <p>
+        &copy; {currentYear} {SITE.name} by {SITE.author}.
+      </p>
+      <p class="site-footer__note">
+        Demonstration content shown for editorial preview.
+      </p>
+    </div>
+  </div>
+</footer>
+
+<style>
+  .site-footer {
+    padding-block: 2.75rem 2rem;
+    background-color: var(--color-bg);
+  }
+
+  .site-footer__top {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 2.25rem;
+    padding-bottom: 2rem;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  @media (min-width: 820px) {
+    .site-footer__top {
+      grid-template-columns: 1.15fr 1fr;
+      gap: 3rem;
+    }
+  }
+
+  .site-footer__brand {
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+    max-width: 44ch;
+  }
+
+  .site-footer__logo {
+    font-family: var(--font-serif);
+    font-size: 1.3125rem;
+    font-weight: 600;
+    color: var(--color-ink);
+    text-decoration: none;
+  }
+
+  .site-footer__tagline {
+    font-size: 0.9375rem;
+    color: var(--color-ink-secondary);
+  }
+
+  .site-footer__nav-group {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2rem;
+  }
+
+  .site-footer__heading {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--color-ink-muted);
+    margin-bottom: 0.85rem;
+  }
+
+  .site-footer__list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+
+  .site-footer__list a {
+    font-size: 0.875rem;
+    color: var(--color-ink-secondary);
+    text-decoration: none;
+    transition: color 0.15s ease;
+  }
+
+  .site-footer__list a:hover {
+    color: var(--color-accent);
+  }
+
+  .site-footer__bottom {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1.5rem;
+    padding-top: 1.35rem;
+    font-size: 0.8125rem;
+    color: var(--color-ink-muted);
+  }
+
+  .site-footer__note {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+  }
+</style>

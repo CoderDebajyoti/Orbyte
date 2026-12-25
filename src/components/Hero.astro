@@ -1,0 +1,33 @@
+---
+import { SITE } from '../data/site';
+---
+
+<section class="editorial-intro" aria-labelledby="hero-heading">
+  <h1 id="hero-heading" class="editorial-intro__title">{SITE.tagline}</h1>
+  <p class="editorial-intro__subtitle">{SITE.heroSupport}</p>
+</section>
+
+<style>
+  .editorial-intro {
+    padding-bottom: 1.5rem;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .editorial-intro__title {
+    font-family: var(--font-serif);
+    font-size: clamp(1.75rem, 3.2vw, 2.375rem);
+    font-weight: 500;
+    line-height: 1.14;
+    letter-spacing: -0.02em;
+    color: var(--color-ink);
+    max-width: 22ch;
+    margin-bottom: 0.55rem;
+  }
+
+  .editorial-intro__subtitle {
+    font-size: 1rem;
+    color: var(--color-ink-secondary);
+    max-width: 56ch;
+    line-height: 1.55;
+  }
+</style>

@@ -1,0 +1,51 @@
+---
+import type { Article } from '../data/articles';
+import ArticleCard from './ArticleCard.astro';
+
+interface Props {
+  articles: Article[];
+}
+
+const { articles } = Astro.props;
+---
+
+<section
+  id="latest-articles"
+  class="latest-section"
+  aria-labelledby="latest-articles-heading"
+>
+  <h2 id="latest-articles-heading" class="latest-section__heading">
+    Latest Articles
+  </h2>
+
+  <div class="article-grid">
+    {articles.map((article) => <ArticleCard article={article} />)}
+  </div>
+</section>
+
+<style>
+  .latest-section {
+    padding-top: 2rem;
+  }
+
+  .latest-section__heading {
+    font-family: var(--font-serif);
+    font-size: 1.375rem;
+    font-weight: 500;
+    line-height: 1.25;
+    color: var(--color-ink);
+    margin-bottom: 1.35rem;
+  }
+
+  .article-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1.5rem;
+  }
+
+  @media (min-width: 600px) {
+    .article-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+</style>

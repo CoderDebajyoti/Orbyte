@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" width="640" height="400" role="img" aria-label="Deterministic build pipeline diagram">
+  <rect width="640" height="400" fill="#F4F3EF" />
+  <line x1="110" y1="200" x2="530" y2="200" stroke="#111111" stroke-width="2" />
+  <rect x="100" y="160" width="80" height="80" fill="#FFFFFF" stroke="#111111" stroke-width="2" />
+  <rect x="230" y="160" width="80" height="80" fill="#FFFFFF" stroke="#111111" stroke-width="2" />
+  <rect x="360" y="160" width="80" height="80" fill="#FFFFFF" stroke="#111111" stroke-width="2" />
+  <rect x="490" y="160" width="60" height="80" fill="#C84B11" />
+  <circle cx="140" cy="200" r="8" fill="#111111" />
+  <circle cx="270" cy="200" r="8" fill="#111111" />
+  <circle cx="400" cy="200" r="8" fill="#111111" />
+</svg>

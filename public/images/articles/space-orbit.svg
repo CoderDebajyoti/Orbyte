@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" width="640" height="400" role="img" aria-label="Orbital trajectory diagram">
+  <rect width="640" height="400" fill="#F4F3EF" />
+  <ellipse cx="320" cy="210" rx="210" ry="85" transform="rotate(-14 320 210)" fill="none" stroke="#111111" stroke-width="1.5" />
+  <circle cx="320" cy="210" r="48" fill="#FFFFFF" stroke="#111111" stroke-width="2" />
+  <circle cx="485" cy="145" r="10" fill="#C84B11" />
+  <circle cx="155" cy="275" r="6" fill="#111111" />
+</svg>

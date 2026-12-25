@@ -1,0 +1,82 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Header from '../components/Header.astro';
+import Footer from '../components/Footer.astro';
+import { SITE } from '../data/site';
+---
+
+<BaseLayout
+  title={`Page Not Found — ${SITE.name}`}
+  description="The requested article or page could not be found."
+>
+  <Header />
+
+  <main id="main-content" class="not-found">
+    <div class="container not-found__inner">
+      <span class="not-found__kicker">404 &middot; Not Found</span>
+      <h1 class="not-found__title">Article or page not found</h1>
+      <p class="not-found__text">
+        The article URL you requested does not exist or may have moved. You can
+        return to the homepage to browse the latest dispatches and coverage
+        areas.
+      </p>
+      <a href="/" class="not-found__link">
+        <span aria-hidden="true">&larr;</span> Return to {SITE.name}
+      </a>
+    </div>
+  </main>
+
+  <Footer />
+</BaseLayout>
+
+<style>
+  .not-found {
+    padding-block: clamp(4rem, 10vw, 7rem);
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .not-found__inner {
+    max-width: 44rem;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1rem;
+  }
+
+  .not-found__kicker {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--color-accent);
+  }
+
+  .not-found__title {
+    font-family: var(--font-serif);
+    font-size: clamp(1.75rem, 3.5vw, 2.5rem);
+    font-weight: 500;
+    line-height: 1.15;
+    color: var(--color-ink);
+  }
+
+  .not-found__text {
+    font-size: 1rem;
+    color: var(--color-ink-secondary);
+    line-height: 1.65;
+    max-width: 52ch;
+  }
+
+  .not-found__link {
+    margin-top: 0.5rem;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    color: var(--color-ink);
+    text-decoration: none;
+    border-bottom: 1.5px solid var(--color-accent);
+    padding-bottom: 0.1rem;
+  }
+
+  .not-found__link:hover {
+    color: var(--color-accent);
+  }
+</style>

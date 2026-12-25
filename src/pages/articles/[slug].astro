@@ -1,0 +1,462 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Header from '../../components/Header.astro';
+import Footer from '../../components/Footer.astro';
+import AiDisclosure from '../../components/AiDisclosure.astro';
+import ArticleCard from '../../components/ArticleCard.astro';
+import {
+  ALL_ARTICLES,
+  ARTICLE_SECTION_ORDER,
+  calculateReadingTime,
+  getRelatedArticles,
+  type Article,
+} from '../../data/articles';
+import { SITE } from '../../data/site';
+
+export function getStaticPaths() {
+  return ALL_ARTICLES.map((article) => ({
+    params: { slug: article.slug },
+    props: { article },
+  }));
+}
+
+interface Props {
+  article?: Article;
+}
+
+const { article } = Astro.props;
+
+if (!article) {
+  return Astro.redirect('/404');
+}
+
+const readingTime = calculateReadingTime(article);
+const relatedArticles = getRelatedArticles(article, 3);
+const populatedSections = ARTICLE_SECTION_ORDER.filter((def) => {
+  const paragraphs = article.sections[def.key];
+  return Array.isArray(paragraphs) && paragraphs.length > 0;
+});
+
+const hasSources = Array.isArray(article.sources) && article.sources.length > 0;
+
+const articleJsonLd: Record<string, unknown> = {
+  '@context': 'https://schema.org',
+  '@type': 'Article',
+  headline: article.title,
+  description: article.excerpt,
+  datePublished: article.publishedAt,
+  ...(article.updatedAt ? { dateModified: article.updatedAt } : {}),
+  author: {
+    '@type': 'Person',
+    name: SITE.author,
+  },
+  publisher: {
+    '@type': 'Organization',
+    name: SITE.name,
+  },
+};
+---
+
+<BaseLayout
+  title={`${article.title} — ${SITE.name}`}
+  description={article.excerpt}
+  ogType="article"
+  ogImage={article.coverImage}
+  ogImageAlt={article.coverAlt}
+  publishedTime={article.publishedAt}
+  modifiedTime={article.updatedAt}
+  jsonLd={articleJsonLd}
+>
+  <Header />
+
+  <main id="main-content">
+    <article class="article-detail" aria-labelledby="article-title">
+      <div class="container article-detail__container">
+        <nav class="article-breadcrumb" aria-label="Breadcrumb">
+          <a href="/" class="article-breadcrumb__link">
+            <span aria-hidden="true">&larr;</span> Back to {SITE.name}
+          </a>
+        </nav>
+
+        <header class="article-header">
+          <div class="article-header__eyebrow">
+            <span class="article-header__category">{article.category}</span>
+            <span aria-hidden="true">&middot;</span>
+            <span class="article-header__region">{article.regionFocus} Focus</span>
+            {
+              article.isDemonstration && (
+                <>
+                  <span aria-hidden="true">&middot;</span>
+                  <span class="article-header__demo">Demonstration Content</span>
+                </>
+              )
+            }
+          </div>
+
+          <h1 id="article-title" class="article-header__title">
+            {article.title}
+          </h1>
+
+          {(article.subtitle || article.excerpt) && (
+            <p class="article-header__subtitle">
+              {article.subtitle ?? article.excerpt}
+            </p>
+          )}
+
+          <div class="article-header__meta">
+            <time datetime={article.publishedAt}>
+              {article.displayDate} &middot; {article.displayTime}
+            </time>
+            {
+              article.updatedAt && (
+                <>
+                  <span aria-hidden="true">&middot;</span>
+                  <span>
+                    Updated{' '}
+                    <time datetime={article.updatedAt}>
+                      {article.updatedAt.slice(0, 10)}
+                    </time>
+                  </span>
+                </>
+              )
+            }
+            <span aria-hidden="true">&middot;</span>
+            <span>{readingTime}</span>
+          </div>
+
+          {article.aiAssisted && (
+            <div class="article-header__disclosure">
+              <AiDisclosure variant="inline" />
+            </div>
+          )}
+        </header>
+
+        <figure class="article-cover">
+          <img
+            src={article.coverImage}
+            alt={article.coverAlt}
+            width="800"
+            height="500"
+            loading="eager"
+            decoding="async"
+          />
+          <figcaption class="article-cover__caption">
+            {article.coverAlt}
+          </figcaption>
+        </figure>
+
+        <div class="article-body">
+          {
+            populatedSections.map((def) => {
+              const paragraphs = article.sections[def.key] ?? [];
+              return (
+                <section
+                  class="article-section"
+                  aria-labelledby={`section-${def.key}`}
+                >
+                  <h2 id={`section-${def.key}`} class="article-section__heading">
+                    {def.heading}
+                  </h2>
+                  <div class="article-section__prose">
+                    {paragraphs.map((paragraph) => (
+                      <p>{paragraph}</p>
+                    ))}
+                  </div>
+                </section>
+              );
+            })
+          }
+        </div>
+
+        <section class="article-sources" aria-labelledby="sources-heading">
+          <h2 id="sources-heading" class="article-sources__heading">
+            Sources &amp; References
+          </h2>
+
+          {
+            hasSources ? (
+              <ol class="article-sources__list">
+                {article.sources!.map((source) => (
+                  <li class="article-sources__item">
+                    <a
+                      href={source.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="article-sources__link"
+                    >
+                      {source.title}
+                    </a>
+                    <span class="article-sources__meta">
+                      {source.publisher}
+                      {source.displayDate ? ` · ${source.displayDate}` : ''}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p class="article-sources__placeholder">
+                {article.isDemonstration
+                  ? 'Demonstration placeholder: Verified external sources, publisher attributions, and original reference links will be listed here when connected to a verified publishing workflow.'
+                  : 'No external references were attached to this article.'}
+              </p>
+            )
+          }
+        </section>
+
+        {
+          article.aiAssisted && (
+            <div class="article-footer-disclosure">
+              <AiDisclosure variant="card" />
+            </div>
+          )
+        }
+      </div>
+    </article>
+
+    {
+      relatedArticles.length > 0 && (
+        <section
+          class="related-section"
+          aria-labelledby="related-articles-heading"
+        >
+          <div class="container">
+            <div class="section-header">
+              <h2 id="related-articles-heading" class="section-title">
+                Related Articles
+              </h2>
+              <span class="section-kicker">Continue Reading</span>
+            </div>
+
+            <div class="related-grid">
+              {relatedArticles.map((related) => (
+                <ArticleCard article={related} />
+              ))}
+            </div>
+          </div>
+        </section>
+      )
+    }
+  </main>
+
+  <Footer />
+</BaseLayout>
+
+<style>
+  .article-detail {
+    padding-block: clamp(1.75rem, 3.5vw, 2.75rem) var(--space-section);
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .article-detail__container {
+    max-width: 52rem;
+  }
+
+  .article-breadcrumb {
+    margin-bottom: 1.75rem;
+  }
+
+  .article-breadcrumb__link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--color-ink-secondary);
+    text-decoration: none;
+    border-bottom: 1px solid transparent;
+    padding-bottom: 0.1rem;
+  }
+
+  .article-breadcrumb__link:hover {
+    color: var(--color-accent);
+    border-bottom-color: var(--color-accent);
+  }
+
+  .article-header {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    margin-bottom: 2rem;
+  }
+
+  .article-header__eyebrow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-ink-muted);
+  }
+
+  .article-header__category {
+    color: var(--color-accent);
+    font-weight: 500;
+  }
+
+  .article-header__title {
+    font-family: var(--font-serif);
+    font-size: clamp(1.875rem, 4vw, 2.875rem);
+    font-weight: 500;
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+    color: var(--color-ink);
+  }
+
+  .article-header__subtitle {
+    font-size: clamp(1.0625rem, 1.5vw, 1.25rem);
+    color: var(--color-ink-secondary);
+    line-height: 1.55;
+    max-width: 62ch;
+  }
+
+  .article-header__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    color: var(--color-ink-muted);
+    padding-top: 0.25rem;
+  }
+
+  .article-header__disclosure {
+    padding-top: 0.25rem;
+  }
+
+  .article-cover {
+    margin: 0 0 2.5rem;
+  }
+
+  .article-cover img {
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    object-fit: cover;
+    border: 1px solid var(--color-border);
+    background-color: var(--color-surface-muted);
+  }
+
+  .article-cover__caption {
+    margin-top: 0.625rem;
+    font-size: 0.8125rem;
+    color: var(--color-ink-muted);
+    line-height: 1.5;
+  }
+
+  .article-body {
+    display: flex;
+    flex-direction: column;
+    gap: 2.25rem;
+    max-width: 66ch;
+  }
+
+  .article-section__heading {
+    font-family: var(--font-serif);
+    font-size: clamp(1.3125rem, 2vw, 1.5625rem);
+    font-weight: 500;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+    color: var(--color-ink);
+    margin-bottom: 0.875rem;
+  }
+
+  .article-section__prose {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    font-size: 1.0625rem;
+    line-height: 1.72;
+    color: var(--color-ink-secondary);
+  }
+
+  .article-sources {
+    margin-top: 3rem;
+    padding-top: 2rem;
+    border-top: 1px solid var(--color-border-strong);
+    max-width: 66ch;
+  }
+
+  .article-sources__heading {
+    font-family: var(--font-serif);
+    font-size: 1.375rem;
+    font-weight: 500;
+    color: var(--color-ink);
+    margin-bottom: 1rem;
+  }
+
+  .article-sources__list {
+    margin: 0;
+    padding-left: 1.25rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.875rem;
+  }
+
+  .article-sources__item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+
+  .article-sources__link {
+    font-weight: 500;
+    color: var(--color-ink);
+    text-decoration: underline;
+    text-decoration-color: var(--color-border-strong);
+  }
+
+  .article-sources__link:hover {
+    color: var(--color-accent);
+    text-decoration-color: var(--color-accent);
+  }
+
+  .article-sources__meta {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    color: var(--color-ink-muted);
+  }
+
+  .article-sources__placeholder {
+    font-size: 0.9375rem;
+    color: var(--color-ink-muted);
+    background-color: var(--color-surface-muted);
+    border: 1px solid var(--color-border);
+    padding: 1rem 1.25rem;
+    line-height: 1.6;
+  }
+
+  .article-footer-disclosure {
+    margin-top: 2.25rem;
+    max-width: 66ch;
+  }
+
+  .related-section {
+    padding-block: var(--space-section);
+    background-color: var(--color-surface-muted);
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .related-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1.5rem;
+  }
+
+  @media (min-width: 640px) {
+    .related-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .related-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 1.75rem;
+    }
+  }
+</style>
