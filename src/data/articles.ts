@@ -6,6 +6,13 @@ export type ArticleCategory =
   | 'Cloud & DevOps'
   | 'Space & Research';
 
+export type ImageSourceType =
+  | 'ai-generated'
+  | 'official'
+  | 'licensed'
+  | 'editorial-illustration'
+  | 'other';
+
 export interface ArticleSource {
   title: string;
   publisher: string;
@@ -59,6 +66,8 @@ export interface Article {
   displayTime: string;
   coverImage: string;
   coverAlt: string;
+  imageSourceType?: ImageSourceType;
+  imageAttribution?: string;
   featured: boolean;
   regionFocus: 'India' | 'Global';
   aiAssisted: boolean;
@@ -86,6 +95,7 @@ export const ALL_ARTICLES: Article[] = [
     coverImage: '/images/articles/featured-compute.svg',
     coverAlt:
       'Minimalist geometric editorial diagram representing interconnected compute nodes and silicon wafer architecture',
+    imageSourceType: 'editorial-illustration',
     featured: true,
     regionFocus: 'India',
     aiAssisted: true,
@@ -136,6 +146,7 @@ export const ALL_ARTICLES: Article[] = [
     coverImage: '/images/articles/robotics-drone.svg',
     coverAlt:
       'Editorial line illustration of an autonomous aerial telemetry grid and flight path',
+    imageSourceType: 'editorial-illustration',
     featured: false,
     regionFocus: 'India',
     aiAssisted: true,
@@ -183,6 +194,7 @@ export const ALL_ARTICLES: Article[] = [
     coverImage: '/images/articles/cybersecurity-grid.svg',
     coverAlt:
       'Geometric editorial graphic illustrating layered cryptographic verification rings',
+    imageSourceType: 'editorial-illustration',
     featured: false,
     regionFocus: 'Global',
     aiAssisted: true,
@@ -225,6 +237,7 @@ export const ALL_ARTICLES: Article[] = [
     coverImage: '/images/articles/software-pipeline.svg',
     coverAlt:
       'Minimalist editorial diagram of deterministic build stages and artifact verification',
+    imageSourceType: 'editorial-illustration',
     featured: false,
     regionFocus: 'Global',
     aiAssisted: true,
@@ -266,6 +279,7 @@ export const ALL_ARTICLES: Article[] = [
     coverImage: '/images/articles/cloud-topology.svg',
     coverAlt:
       'Editorial topology graphic depicting distributed cloud regions and edge routing',
+    imageSourceType: 'editorial-illustration',
     featured: false,
     regionFocus: 'Global',
     aiAssisted: true,
@@ -308,6 +322,7 @@ export const ALL_ARTICLES: Article[] = [
     coverImage: '/images/articles/space-orbit.svg',
     coverAlt:
       'Minimalist orbital trajectory diagram with launch vector and satellite nodes',
+    imageSourceType: 'editorial-illustration',
     featured: false,
     regionFocus: 'India',
     aiAssisted: true,
@@ -352,6 +367,7 @@ export const ALL_ARTICLES: Article[] = [
     coverImage: '/images/articles/ai-edge.svg',
     coverAlt:
       'Clean geometric lattice representing quantized neural network layers',
+    imageSourceType: 'editorial-illustration',
     featured: false,
     regionFocus: 'India',
     aiAssisted: true,

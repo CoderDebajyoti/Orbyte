@@ -21,7 +21,7 @@ const readingTime = calculateReadingTime(article);
       src={article.coverImage}
       alt={article.coverAlt}
       width="640"
-      height="400"
+      height="360"
       loading="lazy"
       decoding="async"
     />
@@ -41,17 +41,17 @@ const readingTime = calculateReadingTime(article);
       </a>
     </h3>
 
+    <div class="article-card__meta">
+      <time class="article-card__date" datetime={article.publishedAt}>
+        {article.displayDate}
+      </time>
+      <span aria-hidden="true">&middot;</span>
+      <span>{readingTime}</span>
+    </div>
+
     <p class="article-card__excerpt">{article.excerpt}</p>
 
-    <div class="article-card__footer">
-      <div class="article-card__meta">
-        <time class="article-card__date" datetime={article.publishedAt}>
-          {article.displayDate}
-        </time>
-        <span aria-hidden="true">&middot;</span>
-        <span>{readingTime}</span>
-      </div>
-
+    <div class="article-card__actions">
       <a
         href={articleUrl}
         class="article-card__read-link"
@@ -82,7 +82,7 @@ const readingTime = calculateReadingTime(article);
 
   .article-card__media img {
     width: 100%;
-    aspect-ratio: 16 / 10;
+    aspect-ratio: 16 / 9;
     object-fit: cover;
   }
 
@@ -90,7 +90,7 @@ const readingTime = calculateReadingTime(article);
     display: flex;
     flex-direction: column;
     flex: 1;
-    gap: 0.7rem;
+    gap: 0.65rem;
     padding: 1.15rem;
   }
 
@@ -132,22 +132,6 @@ const readingTime = calculateReadingTime(article);
     color: var(--color-accent);
   }
 
-  .article-card__excerpt {
-    font-size: 0.9125rem;
-    color: var(--color-ink-secondary);
-    line-height: 1.58;
-    flex: 1;
-  }
-
-  .article-card__footer {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem 0.75rem;
-    padding-top: 0.25rem;
-  }
-
   .article-card__meta {
     display: flex;
     align-items: center;
@@ -157,7 +141,19 @@ const readingTime = calculateReadingTime(article);
     color: var(--color-ink-muted);
   }
 
+  .article-card__excerpt {
+    font-size: 0.9125rem;
+    color: var(--color-ink-secondary);
+    line-height: 1.58;
+    flex: 1;
+  }
+
+  .article-card__actions {
+    padding-top: 0.15rem;
+  }
+
   .article-card__read-link {
+    display: inline-block;
     font-size: 0.85rem;
     font-weight: 600;
     color: var(--color-ink);

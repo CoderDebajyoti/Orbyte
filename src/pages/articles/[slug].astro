@@ -13,6 +13,8 @@ import {
 } from '../../data/articles';
 import { SITE } from '../../data/site';
 
+export const prerender = true;
+
 export function getStaticPaths() {
   return ALL_ARTICLES.map((article) => ({
     params: { slug: article.slug },
@@ -136,12 +138,17 @@ const articleJsonLd: Record<string, unknown> = {
             src={article.coverImage}
             alt={article.coverAlt}
             width="800"
-            height="500"
+            height="450"
             loading="eager"
             decoding="async"
           />
           <figcaption class="article-cover__caption">
             {article.coverAlt}
+            {
+              article.imageSourceType === 'ai-generated' &&
+                ' · Illustrative AI-generated image.'
+            }
+            {article.imageAttribution && ` (${article.imageAttribution})`}
           </figcaption>
         </figure>
 
@@ -335,7 +342,7 @@ const articleJsonLd: Record<string, unknown> = {
 
   .article-cover img {
     width: 100%;
-    aspect-ratio: 16 / 10;
+    aspect-ratio: 16 / 9;
     object-fit: cover;
     border: 1px solid var(--color-border);
     background-color: var(--color-surface-muted);
