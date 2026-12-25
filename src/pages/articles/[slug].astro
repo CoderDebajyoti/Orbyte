@@ -4,75 +4,83 @@ import Header from '../../components/Header.astro';
 import Footer from '../../components/Footer.astro';
 import AiDisclosure from '../../components/AiDisclosure.astro';
 import ArticleCard from '../../components/ArticleCard.astro';
+import NotFoundView from '../../components/NotFoundView.astro';
 import {
-  ALL_ARTICLES,
   ARTICLE_SECTION_ORDER,
   calculateReadingTime,
-  getRelatedArticles,
-  type Article,
 } from '../../data/articles';
+import {
+  getPublishedArticleBySlug,
+  getPublishedRelatedArticles,
+} from '../../lib/articles-repo';
 import { SITE } from '../../data/site';
 
-export const prerender = true;
-
-export function getStaticPaths() {
-  return ALL_ARTICLES.map((article) => ({
-    params: { slug: article.slug },
-    props: { article },
-  }));
-}
-
-interface Props {
-  article?: Article;
-}
-
-const { article } = Astro.props;
+const slug = Astro.params.slug ?? '';
+const article = await getPublishedArticleBySlug(slug);
 
 if (!article) {
-  return Astro.redirect('/404');
+  Astro.response.status = 404;
 }
 
-const readingTime = calculateReadingTime(article);
-const relatedArticles = getRelatedArticles(article, 3);
-const populatedSections = ARTICLE_SECTION_ORDER.filter((def) => {
-  const paragraphs = article.sections[def.key];
-  return Array.isArray(paragraphs) && paragraphs.length > 0;
-});
+const readingTime = article ? calculateReadingTime(article) : 0;
+const relatedArticles = article
+  ? await getPublishedRelatedArticles(article, 3)
+  : [];
+const populatedSections = article
+  ? ARTICLE_SECTION_ORDER.filter((def) => {
+      const paragraphs = article.sections[def.key];
+      return Array.isArray(paragraphs) && paragraphs.length > 0;
+    })
+  : [];
 
-const hasSources = Array.isArray(article.sources) && article.sources.length > 0;
+const hasSources = Boolean(
+  article && Array.isArray(article.sources) && article.sources.length > 0
+);
 
-const articleJsonLd: Record<string, unknown> = {
-  '@context': 'https://schema.org',
-  '@type': 'Article',
-  headline: article.title,
-  description: article.excerpt,
-  datePublished: article.publishedAt,
-  ...(article.updatedAt ? { dateModified: article.updatedAt } : {}),
-  author: {
-    '@type': 'Person',
-    name: SITE.author,
-  },
-  publisher: {
-    '@type': 'Organization',
-    name: SITE.name,
-  },
-};
+const pageTitle = article
+  ? `${article.title} — ${SITE.name}`
+  : `Page Not Found — ${SITE.name}`;
+
+const pageDescription = article
+  ? article.excerpt
+  : 'The requested article or page could not be found.';
+
+const articleJsonLd: Record<string, unknown> | undefined = article
+  ? {
+      '@context': 'https://schema.org',
+      '@type': 'Article',
+      headline: article.title,
+      description: article.excerpt,
+      datePublished: article.publishedAt,
+      ...(article.updatedAt ? { dateModified: article.updatedAt } : {}),
+      author: {
+        '@type': 'Person',
+        name: SITE.author,
+      },
+      publisher: {
+        '@type': 'Organization',
+        name: SITE.name,
+      },
+    }
+  : undefined;
 ---
 
 <BaseLayout
-  title={`${article.title} — ${SITE.name}`}
-  description={article.excerpt}
-  ogType="article"
-  ogImage={article.coverImage}
-  ogImageAlt={article.coverAlt}
-  publishedTime={article.publishedAt}
-  modifiedTime={article.updatedAt}
+  title={pageTitle}
+  description={pageDescription}
+  ogType={article ? 'article' : 'website'}
+  ogImage={article?.coverImage}
+  ogImageAlt={article?.coverAlt}
+  publishedTime={article?.publishedAt}
+  modifiedTime={article?.updatedAt}
   jsonLd={articleJsonLd}
 >
   <Header />
 
-  <main id="main-content">
-    <article class="article-detail" aria-labelledby="article-title">
+  {
+    article ? (
+      <main id="main-content">
+        <article class="article-detail" aria-labelledby="article-title">
       <div class="container article-detail__container">
         <nav class="article-breadcrumb" aria-label="Breadcrumb">
           <a href="/" class="article-breadcrumb__link">
@@ -243,7 +251,11 @@ const articleJsonLd: Record<string, unknown> = {
         </section>
       )
     }
-  </main>
+      </main>
+    ) : (
+      <NotFoundView />
+    )
+  }
 
   <Footer />
 </BaseLayout>
