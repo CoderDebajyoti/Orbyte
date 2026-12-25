@@ -28,11 +28,14 @@ export const SITE = {
   name: 'Das Tech Notes',
   author: 'Debajyoti Das',
   authorRole: 'Creator & Editor',
+  creatorBio:
+    'Exploring technology, building software, and sharing interesting developments in the world of technology.',
   tagline: 'Technology, Explained. Developments, Decoded.',
   heroSupport:
     'Exploring important technology developments, research and innovation.',
+  sidebarHeading: 'About Das Tech Notes',
   sidebarDescription:
-    'Technology developments from India and around the world, covering AI, robotics, software, cybersecurity, research and emerging innovations.',
+    'A technology publication covering important developments from India and around the world, including AI, robotics, cybersecurity, software engineering, and emerging innovations.',
   description:
     'Das Tech Notes is a personal technology publication by Debajyoti Das covering AI, robotics, cybersecurity, software engineering, cloud infrastructure, semiconductors, space technology, and Indian and global tech developments.',
   portfolioUrl: '#portfolio-placeholder',
