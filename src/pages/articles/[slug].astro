@@ -68,6 +68,8 @@ const articleJsonLd: Record<string, unknown> | undefined = article
 <BaseLayout
   title={pageTitle}
   description={pageDescription}
+  author={article ? SITE.author : SITE.name}
+  noindex={!article}
   ogType={article ? 'article' : 'website'}
   ogImage={article?.coverImage}
   ogImageAlt={article?.coverAlt}
@@ -114,6 +116,8 @@ const articleJsonLd: Record<string, unknown> | undefined = article
           )}
 
           <div class="article-header__meta">
+            <span>By {SITE.author}</span>
+            <span aria-hidden="true">&middot;</span>
             <time datetime={article.publishedAt}>
               {article.displayDate} &middot; {article.displayTime}
             </time>

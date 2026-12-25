@@ -1,6 +1,7 @@
 ---
 import { SITE, TECHNOLOGY_CATEGORIES } from '../data/site';
 import AiDisclosure from './AiDisclosure.astro';
+import OrbyteMark from './OrbyteMark.astro';
 
 const currentYear = new Date().getFullYear();
 ---
@@ -9,7 +10,10 @@ const currentYear = new Date().getFullYear();
   <div class="container">
     <div class="site-footer__top">
       <div class="site-footer__brand">
-        <a href="/" class="site-footer__logo">{SITE.name}</a>
+        <a href="/" class="site-footer__logo" aria-label={`${SITE.name} home`}>
+          <OrbyteMark size={18} />
+          <span>{SITE.wordmark}</span>
+        </a>
         <p class="site-footer__tagline">{SITE.tagline}</p>
         <AiDisclosure variant="footer" />
       </div>
@@ -22,14 +26,6 @@ const currentYear = new Date().getFullYear();
             <li><a href="/#featured-article">Primary Article</a></li>
             <li><a href="/#latest-articles">Latest Articles</a></li>
             <li><a href="/#publication-info">About</a></li>
-            <li>
-              <a
-                href={SITE.portfolioUrl}
-                data-placeholder={!SITE.portfolioUrlConfigured ? 'true' : undefined}
-              >
-                Portfolio
-              </a>
-            </li>
           </ul>
         </div>
 
@@ -50,7 +46,7 @@ const currentYear = new Date().getFullYear();
 
     <div class="site-footer__bottom">
       <p>
-        &copy; {currentYear} {SITE.name} by {SITE.author}.
+        &copy; {currentYear} {SITE.name}. Independent technology publication &middot; Edited by {SITE.author}.
       </p>
       <p class="site-footer__note">
         Demonstration content shown for editorial preview.
@@ -88,9 +84,13 @@ const currentYear = new Date().getFullYear();
   }
 
   .site-footer__logo {
-    font-family: var(--font-serif);
-    font-size: 1.3125rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    font-family: var(--font-sans);
+    font-size: 1rem;
     font-weight: 600;
+    letter-spacing: 0.16em;
     color: var(--color-ink);
     text-decoration: none;
   }

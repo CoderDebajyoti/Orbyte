@@ -6,7 +6,7 @@ import {
   randomBytesBase64Url,
 } from './crypto.ts';
 
-export const SESSION_DOMAIN = 'dtn-session-v1';
+export const SESSION_DOMAIN = 'orbyte-session-v1';
 export const SESSION_TTL_SECONDS = 60 * 60 * 12; // 12 hours
 export const SESSION_COOKIE_PATH = '/';
 
@@ -51,7 +51,7 @@ export type AdminSessionValidationResult =
     };
 
 export function getSessionCookieName(isSecureOrigin: boolean): string {
-  return isSecureOrigin ? '__Host-dtn_session' : 'dtn_session';
+  return isSecureOrigin ? '__Host-orbyte_session' : 'orbyte_session';
 }
 
 /**

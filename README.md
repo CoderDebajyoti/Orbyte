@@ -1,43 +1,39 @@
-# Astro Starter Kit: Minimal
+# Orbyte
 
-```sh
-npm create astro@latest -- --template minimal
-```
+**ORBYTE** — *Explore what moves the future.*
 
-> 🧑‍🚀 **Seasoned astronaut?** Delete this file. Have fun!
+Orbyte is an independent technology publication exploring the technologies shaping our world, from artificial intelligence and software engineering to robotics, cybersecurity, space exploration, semiconductors, and emerging innovations across India and globally.
 
-## 🚀 Project Structure
+## Stack
 
-Inside of your Astro project, you'll see the following folders and files:
+- **Framework**: Astro 7 (`output: 'server'`) with `@astrojs/cloudflare`
+- **Runtime & Database**: Cloudflare Workers and Cloudflare D1
+- **Authentication Foundation**: Web Crypto PKCE S256 GitHub OAuth and D1-backed HMAC-SHA-256 session storage
+
+## Project Structure
 
 ```text
-/
-├── public/
+├── migrations/          # Cloudflare D1 SQLite migrations
+├── public/              # Brand icons, web manifest, and editorial SVG assets
+├── scripts/             # Local D1 seeding utilities
 ├── src/
-│   └── pages/
-│       └── index.astro
-└── package.json
+│   ├── components/      # Header, Hero, Sidebar, Article cards, Footer, OrbyteMark
+│   ├── data/            # Site configuration and fallback demonstration articles
+│   ├── layouts/         # Base editorial layout and metadata
+│   ├── lib/             # D1 repository and Web Crypto authentication helpers
+│   ├── pages/           # Homepage, dynamic article detail routes, and 404
+│   └── styles/          # Global editorial design tokens
+└── tests/               # Node Web Crypto & SQLite authentication security tests
 ```
 
-Astro looks for `.astro` or `.md` files in the `src/pages/` directory. Each page is exposed as a route based on its file name.
+## Local Development Commands
 
-There's nothing special about `src/components/`, but that's where we like to put any Astro/React/Vue/Svelte/Preact components.
-
-Any static assets, like images, can be placed in the `public/` directory.
-
-## 🧞 Commands
-
-All commands are run from the root of the project, from a terminal:
-
-| Command                   | Action                                           |
-| :------------------------ | :----------------------------------------------- |
-| `npm install`             | Installs dependencies                            |
-| `npm run dev`             | Starts local dev server at `localhost:4321`      |
-| `npm run build`           | Build your production site to `./dist/`          |
-| `npm run preview`         | Preview your build locally, before deploying     |
-| `npm run astro ...`       | Run CLI commands like `astro add`, `astro check` |
-| `npm run astro -- --help` | Get help using the Astro CLI                     |
-
-## 👀 Want to learn more?
-
-Feel free to check [our documentation](https://docs.astro.build) or jump into our [Discord server](https://astro.build/chat).
+| Command                    | Action                                             |
+| :------------------------- | :------------------------------------------------- |
+| `npm run dev`              | Start the local Astro + Cloudflare Workers server  |
+| `npm run db:migrate:local` | Apply D1 schema migrations to local SQLite         |
+| `npm run db:seed:local`    | Seed demonstration articles idempotently into D1   |
+| `npm run cf:types`         | Regenerate `.cloudflare/types/index.d.ts`          |
+| `npx tsc --noEmit`         | Run strict TypeScript typechecking                 |
+| `node --test`              | Run authentication and cryptographic unit tests    |
+| `npm run build`            | Build the production SSR bundle into `./dist/`     |

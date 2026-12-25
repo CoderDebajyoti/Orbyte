@@ -31,7 +31,8 @@ export interface RateLimitCheckResult {
   unavailable: boolean;
 }
 
-const MIN_SESSION_SECRET_LENGTH = 32;
+const MIN_SESSION_SECRET_LENGTH = 43;
+const SESSION_SECRET_RE = /^[A-Za-z0-9_-]{43,}$/;
 const POSITIVE_INT_STRING_RE = /^[1-9]\d{0,19}$/;
 const LOCAL_HTTP_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
 
@@ -78,6 +79,16 @@ export function validateAppOrigin(rawOrigin: string): {
     throw new AuthConfigError('AUTH_CONFIG_INVALID', 'APP_ORIGIN must be a valid URL.');
   }
 
+  if (
+    !parsed.hostname ||
+    parsed.hostname.includes('*') ||
+    !/^(?:[a-z0-9.-]+|\[[0-9a-f:]+\])$/i.test(parsed.hostname)
+  ) {
+    throw new AuthConfigError(
+      'AUTH_CONFIG_INVALID',
+      'APP_ORIGIN hostname is invalid.'
+    );
+  }
   if (parsed.username || parsed.password) {
     throw new AuthConfigError(
       'AUTH_CONFIG_INVALID',
@@ -149,10 +160,20 @@ export function getAuthConfig(envOverride?: Partial<Cloudflare.Env>): AuthConfig
   }
 
   const sessionSecret = env.SESSION_SECRET ?? '';
-  if (sessionSecret.trim().length < MIN_SESSION_SECRET_LENGTH) {
+  if (!sessionSecret) {
+    throw new AuthConfigError(
+      'AUTH_CONFIG_MISSING',
+      'SESSION_SECRET is not configured.'
+    );
+  }
+  if (
+    sessionSecret !== sessionSecret.trim() ||
+    sessionSecret.length < MIN_SESSION_SECRET_LENGTH ||
+    !SESSION_SECRET_RE.test(sessionSecret)
+  ) {
     throw new AuthConfigError(
       'AUTH_CONFIG_INVALID',
-      'SESSION_SECRET must be configured with at least 32 characters.'
+      'SESSION_SECRET must be at least 43 valid Base64URL characters ([A-Za-z0-9_-]) without whitespace.'
     );
   }
 

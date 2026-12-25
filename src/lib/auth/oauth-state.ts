@@ -10,7 +10,7 @@ import {
   verifyHmacSha256Base64Url,
 } from './crypto.ts';
 
-export const OAUTH_STATE_DOMAIN = 'dtn-oauth-state-v1';
+export const OAUTH_STATE_DOMAIN = 'orbyte-oauth-state-v1';
 export const OAUTH_STATE_TTL_SECONDS = 300;
 export const OAUTH_STATE_COOKIE_PATH = '/api/admin/auth/callback';
 
@@ -65,7 +65,7 @@ export type OAuthStateVerificationResult =
     };
 
 export function getOAuthStateCookieName(isSecureOrigin: boolean): string {
-  return isSecureOrigin ? '__Secure-dtn_oauth' : 'dtn_oauth';
+  return isSecureOrigin ? '__Secure-orbyte_oauth' : 'orbyte_oauth';
 }
 
 /**
@@ -90,9 +90,9 @@ export function sanitizeAdminRedirectPath(
   }
 
   try {
-    const resolved = new URL(trimmed, 'https://dtn.invalid');
+    const resolved = new URL(trimmed, 'https://orbyte.invalid');
     if (
-      resolved.origin !== 'https://dtn.invalid' ||
+      resolved.origin !== 'https://orbyte.invalid' ||
       (resolved.pathname !== '/admin' && !resolved.pathname.startsWith('/admin/'))
     ) {
       return '/admin';

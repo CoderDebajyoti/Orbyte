@@ -34,28 +34,43 @@ function parseEnvFile(filePath: string): Record<string, string> {
   return entries;
 }
 
+/**
+ * Local environment loading rules:
+ * - `astro dev` (`ctx.mode === 'development'`): merges `.env*` and `.dev.vars*`
+ *   using precedence `process.env > .dev.vars.<mode> > .dev.vars > .env.<mode>.local > .env.<mode> > .env.local > .env`.
+ * - `astro build` (`ctx.mode === 'production'`) and `astro preview` (`ctx.isPreview === true`):
+ *   skips all local env/vars files so local configuration never leaks into
+ *   `.cloudflare/output/v1/workers/default/worker.config.json`.
+ * - Note for `astro preview`: Miniflare overlays `.dev.vars` onto `bindings.secret()`
+ *   (`GITHUB_CLIENT_SECRET`, `SESSION_SECRET`), whereas `bindings.text()` values
+ *   (`GITHUB_CLIENT_ID`, `ADMIN_GITHUB_ID`, `APP_ORIGIN`) are read at build time from
+ *   `process.env`. Use `astro dev` for `.dev.vars`-based local OAuth testing, and set
+ *   production secrets via `cf workers secrets update`.
+ */
 function loadNonProdLocalVars(ctx: ConfigContext): Record<string, string> {
   if (ctx.isPreview || ctx.mode === 'production') {
     return {};
   }
 
   const root = process.cwd();
-  const candidates = [
-    ...(ctx.mode ? [`.dev.vars.${ctx.mode}`] : []),
-    '.dev.vars',
-    ...(ctx.mode ? [`.env.${ctx.mode}.local`, `.env.${ctx.mode}`] : []),
-    '.env.local',
+  // Ordered lowest-to-highest priority so `.dev.vars*` overrides `.env*`.
+  const lowToHighPriorityFiles = [
     '.env',
+    '.env.local',
+    ...(ctx.mode ? [`.env.${ctx.mode}`, `.env.${ctx.mode}.local`] : []),
+    '.dev.vars',
+    ...(ctx.mode ? [`.dev.vars.${ctx.mode}`] : []),
   ];
 
-  for (const filename of candidates) {
+  const merged: Record<string, string> = {};
+  for (const filename of lowToHighPriorityFiles) {
     const fullPath = resolve(root, filename);
     if (existsSync(fullPath)) {
-      return parseEnvFile(fullPath);
+      Object.assign(merged, parseEnvFile(fullPath));
     }
   }
 
-  return {};
+  return merged;
 }
 
 function resolveTextBinding(
@@ -74,12 +89,12 @@ export default defineConfig((ctx) => {
 
   return {
     worker: {
-      name: 'das-tech-notes',
+      name: 'orbyte',
       compatibilityDate: '2026-12-17',
       compatibilityFlags: ['nodejs_compat'],
       env: {
         DB: bindings.d1({
-          name: 'das-tech-notes-db',
+          name: 'orbyte-db',
           id: process.env.CLOUDFLARE_D1_DATABASE_ID || LOCAL_D1_DATABASE_ID,
           dev: {
             remote: false,

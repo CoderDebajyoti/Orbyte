@@ -5,6 +5,8 @@ import { SITE } from '../data/site';
 interface Props {
   title?: string;
   description?: string;
+  author?: string;
+  noindex?: boolean;
   ogType?: 'website' | 'article';
   ogImage?: string;
   ogImageAlt?: string;
@@ -16,6 +18,8 @@ interface Props {
 const {
   title = `${SITE.name} — ${SITE.tagline}`,
   description = SITE.description,
+  author = SITE.name,
+  noindex = false,
   ogType = 'website',
   ogImage,
   ogImageAlt,
@@ -43,7 +47,10 @@ const resolvedOgImage = ogImage
     <meta name="generator" content={Astro.generator} />
     <title>{title}</title>
     <meta name="description" content={description} />
-    <meta name="author" content={SITE.author} />
+    <meta name="author" content={author} />
+    <meta name="application-name" content={SITE.name} />
+    <meta name="theme-color" content="#141413" />
+    {noindex && <meta name="robots" content="noindex, nofollow, noarchive" />}
     {canonicalUrl && <link rel="canonical" href={canonicalUrl} />}
 
     <!-- Open Graph -->
@@ -74,7 +81,9 @@ const resolvedOgImage = ogImage
     {ogImageAlt && <meta name="twitter:image:alt" content={ogImageAlt} />}
 
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="icon" href="/favicon.ico" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
 
     <!-- Editorial typography with graceful system fallbacks -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />

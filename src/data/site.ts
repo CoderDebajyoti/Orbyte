@@ -10,7 +10,7 @@ export interface CategoryItem {
   href: string;
 }
 
-export type SocialPlatform = 'github' | 'linkedin' | 'instagram' | 'x';
+export type SocialPlatform = 'github' | 'linkedin' | 'x';
 
 export interface SocialProfile {
   platform: SocialPlatform;
@@ -19,27 +19,24 @@ export interface SocialProfile {
 }
 
 /**
- * Central site configuration for Das Tech Notes.
- * TODO (Debajyoti):
- * 1. Replace `portfolioUrl` with your live portfolio URL and set `portfolioUrlConfigured` to `true`.
- * 2. Add your `https://` profile URLs in `SOCIAL_LINKS` when ready (unconfigured links stay hidden).
+ * Central site configuration for Orbyte.
+ * Add official `https://` publication profile URLs in `SOCIAL_LINKS` when configured
+ * (unconfigured links remain hidden).
  */
 export const SITE = {
-  name: 'Das Tech Notes',
+  name: 'Orbyte',
+  wordmark: 'ORBYTE',
   author: 'Debajyoti Das',
-  authorRole: 'Creator & Editor',
-  creatorBio:
-    'Exploring technology, building software, and sharing interesting developments in the world of technology.',
-  tagline: 'Technology, Explained. Developments, Decoded.',
-  heroSupport:
-    'Exploring important technology developments, research and innovation.',
-  sidebarHeading: 'About Das Tech Notes',
+  tagline: 'Explore what moves the future.',
+  heroSupport: 'Technology, intelligence, and innovation — explored.',
+  sidebarHeading: 'About Orbyte',
   sidebarDescription:
-    'A technology publication covering important developments from India and around the world, including AI, robotics, cybersecurity, software engineering, and emerging innovations.',
+    'Orbyte explores the technologies shaping our world — from artificial intelligence and software engineering to robotics, cybersecurity, space exploration, and emerging innovations.',
+  editorialHeading: 'Editorial',
+  editorialDescription:
+    'Independent coverage of research, engineering, and technology developments across India and the world. Edited by Debajyoti Das.',
   description:
-    'Das Tech Notes is a personal technology publication by Debajyoti Das covering AI, robotics, cybersecurity, software engineering, cloud infrastructure, semiconductors, space technology, and Indian and global tech developments.',
-  portfolioUrl: '#portfolio-placeholder',
-  portfolioUrlConfigured: false,
+    'Orbyte is an independent technology publication exploring artificial intelligence, software engineering, robotics, cybersecurity, space exploration, semiconductors, and emerging innovations.',
   aiDisclosureText:
     'AI-assisted content. Sources and references are provided for verification.',
   locale: 'en-IN',
@@ -92,22 +89,17 @@ export const SOCIAL_LINKS: SocialProfile[] = [
   {
     platform: 'github',
     label: 'GitHub',
-    url: 'https://github.com/CoderDebajyoti',
+    url: '',
   },
   {
     platform: 'linkedin',
     label: 'LinkedIn',
-    url: 'https://linkedin.com/in/coder-debajyoti-das',
-  },
-  {
-    platform: 'instagram',
-    label: 'Instagram',
-    url: 'https://www.instagram.com/dbo.zoti/',
+    url: '',
   },
   {
     platform: 'x',
     label: 'X',
-    url: 'https://x.com/yourdebo_475',
+    url: '',
   },
 ];
 

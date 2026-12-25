@@ -5,12 +5,15 @@ export const GITHUB_AUTHORIZE_URL = 'https://github.com/login/oauth/authorize';
 export const GITHUB_TOKEN_URL = 'https://github.com/login/oauth/access_token';
 export const GITHUB_USER_URL = 'https://api.github.com/user';
 
-const GITHUB_USER_AGENT = 'das-tech-notes-auth';
+const GITHUB_USER_AGENT = 'orbyte-auth';
 const GITHUB_API_VERSION = '2022-11-28';
+export const GITHUB_REQUEST_TIMEOUT_MS = 10_000;
 
 export type GitHubAuthErrorCode =
   | 'TOKEN_EXCHANGE_FAILED'
   | 'USER_FETCH_FAILED'
+  | 'GITHUB_TIMEOUT'
+  | 'GITHUB_NETWORK_ERROR'
   | 'INVALID_GITHUB_IDENTITY'
   | 'INVALID_OAUTH_RESPONSE';
 
@@ -69,6 +72,94 @@ export function buildGitHubAuthorizeUrl(options: {
   return url.toString();
 }
 
+function isAbortOrTimeoutError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') {
+    return false;
+  }
+  const name = 'name' in error ? String(error.name) : '';
+  return name === 'TimeoutError' || name === 'AbortError';
+}
+
+/**
+ * Executes an outbound GitHub API request with a bounded timeout and strict
+ * non-sensitive error wrapping so credentials/tokens/codes never leak in errors.
+ */
+async function fetchGitHubJson(options: {
+  url: string;
+  init: RequestInit;
+  fetchFn: typeof fetch;
+  httpFailureCode: 'TOKEN_EXCHANGE_FAILED' | 'USER_FETCH_FAILED';
+  endpointLabel: string;
+  timeoutMs?: number;
+}): Promise<Record<string, unknown>> {
+  const {
+    url,
+    init,
+    fetchFn,
+    httpFailureCode,
+    endpointLabel,
+    timeoutMs = GITHUB_REQUEST_TIMEOUT_MS,
+  } = options;
+
+  const hasAbortTimeout =
+    typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function';
+  const fallbackController = hasAbortTimeout ? null : new AbortController();
+  const timeoutHandle = fallbackController
+    ? setTimeout(() => fallbackController.abort(), timeoutMs)
+    : undefined;
+  const signal = hasAbortTimeout
+    ? AbortSignal.timeout(timeoutMs)
+    : fallbackController!.signal;
+
+  let response: Response;
+  try {
+    response = await fetchFn(url, { ...init, signal });
+  } catch (error) {
+    if (isAbortOrTimeoutError(error)) {
+      throw new GitHubAuthError(
+        'GITHUB_TIMEOUT',
+        `GitHub ${endpointLabel} request timed out.`
+      );
+    }
+    throw new GitHubAuthError(
+      'GITHUB_NETWORK_ERROR',
+      `Network error communicating with GitHub ${endpointLabel} endpoint.`
+    );
+  } finally {
+    if (timeoutHandle !== undefined) {
+      clearTimeout(timeoutHandle);
+    }
+  }
+
+  if (!response.ok) {
+    throw new GitHubAuthError(
+      httpFailureCode,
+      `GitHub ${endpointLabel} endpoint returned HTTP ${response.status}.`
+    );
+  }
+
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch {
+    throw new GitHubAuthError(
+      'INVALID_OAUTH_RESPONSE',
+      `GitHub ${endpointLabel} endpoint returned invalid JSON.`
+    );
+  }
+
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+    throw new GitHubAuthError(
+      httpFailureCode === 'USER_FETCH_FAILED'
+        ? 'INVALID_GITHUB_IDENTITY'
+        : 'INVALID_OAUTH_RESPONSE',
+      `Unexpected GitHub ${endpointLabel} payload.`
+    );
+  }
+
+  return data as Record<string, unknown>;
+}
+
 /**
  * Exchanges a single-use GitHub authorization `code` and PKCE `code_verifier` for an
  * OAuth access token. The returned token must stay in server memory only and never be logged
@@ -98,47 +189,28 @@ export async function exchangeGitHubCodeForToken(options: {
     );
   }
 
-  const response = await fetchFn(GITHUB_TOKEN_URL, {
-    method: 'POST',
-    headers: {
-      Accept: 'application/json',
-      'Content-Type': 'application/json',
-      'User-Agent': GITHUB_USER_AGENT,
+  const record = await fetchGitHubJson({
+    url: GITHUB_TOKEN_URL,
+    fetchFn,
+    httpFailureCode: 'TOKEN_EXCHANGE_FAILED',
+    endpointLabel: 'token',
+    init: {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'User-Agent': GITHUB_USER_AGENT,
+      },
+      body: JSON.stringify({
+        client_id: clientId,
+        client_secret: clientSecret,
+        code,
+        redirect_uri: redirectUri,
+        code_verifier: codeVerifier,
+      }),
     },
-    body: JSON.stringify({
-      client_id: clientId,
-      client_secret: clientSecret,
-      code,
-      redirect_uri: redirectUri,
-      code_verifier: codeVerifier,
-    }),
   });
 
-  if (!response.ok) {
-    throw new GitHubAuthError(
-      'TOKEN_EXCHANGE_FAILED',
-      `GitHub token endpoint returned HTTP ${response.status}.`
-    );
-  }
-
-  let data: unknown;
-  try {
-    data = await response.json();
-  } catch {
-    throw new GitHubAuthError(
-      'INVALID_OAUTH_RESPONSE',
-      'GitHub token endpoint returned invalid JSON.'
-    );
-  }
-
-  if (typeof data !== 'object' || data === null) {
-    throw new GitHubAuthError(
-      'INVALID_OAUTH_RESPONSE',
-      'Unexpected GitHub token response shape.'
-    );
-  }
-
-  const record = data as Record<string, unknown>;
   if (typeof record.error === 'string' && record.error.length > 0) {
     throw new GitHubAuthError(
       'TOKEN_EXCHANGE_FAILED',
@@ -181,41 +253,22 @@ export async function fetchGitHubUser(
     );
   }
 
-  const response = await fetchFn(GITHUB_USER_URL, {
-    method: 'GET',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      Accept: 'application/vnd.github+json',
-      'X-GitHub-Api-Version': GITHUB_API_VERSION,
-      'User-Agent': GITHUB_USER_AGENT,
+  const record = await fetchGitHubJson({
+    url: GITHUB_USER_URL,
+    fetchFn,
+    httpFailureCode: 'USER_FETCH_FAILED',
+    endpointLabel: 'user',
+    init: {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': GITHUB_API_VERSION,
+        'User-Agent': GITHUB_USER_AGENT,
+      },
     },
   });
 
-  if (!response.ok) {
-    throw new GitHubAuthError(
-      'USER_FETCH_FAILED',
-      `GitHub user endpoint returned HTTP ${response.status}.`
-    );
-  }
-
-  let data: unknown;
-  try {
-    data = await response.json();
-  } catch {
-    throw new GitHubAuthError(
-      'INVALID_OAUTH_RESPONSE',
-      'GitHub user endpoint returned invalid JSON.'
-    );
-  }
-
-  if (typeof data !== 'object' || data === null) {
-    throw new GitHubAuthError(
-      'INVALID_GITHUB_IDENTITY',
-      'Unexpected GitHub user payload.'
-    );
-  }
-
-  const record = data as Record<string, unknown>;
   if (typeof record.id !== 'number') {
     throw new GitHubAuthError(
       'INVALID_GITHUB_IDENTITY',

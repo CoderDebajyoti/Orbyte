@@ -1,0 +1,26 @@
+{
+  "name": "Orbyte",
+  "short_name": "Orbyte",
+  "description": "Orbyte explores the technologies shaping our world — from artificial intelligence and software engineering to robotics, cybersecurity, space exploration, and emerging innovations.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fcfcfa",
+  "theme_color": "#141413",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
