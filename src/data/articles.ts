@@ -3,8 +3,11 @@ export type ArticleCategory =
   | 'Robotics & Drones'
   | 'Cybersecurity'
   | 'Software & Development'
+  | 'Software Engineering'
   | 'Cloud & DevOps'
-  | 'Space & Research';
+  | 'Space & Research'
+  | 'Semiconductors & Hardware'
+  | 'Startups & Innovation';
 
 export type ImageSourceType =
   | 'ai-generated'
