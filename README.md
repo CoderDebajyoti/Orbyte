@@ -2,7 +2,12 @@
 
 **ORBYTE** — *Explore what moves the future.*
 
-Orbyte is an independent technology publication built with Astro 7 SSR on Cloudflare Workers and Cloudflare D1. It covers artificial intelligence, software engineering, robotics, cybersecurity, cloud infrastructure, space research, semiconductors, and innovation across India and globally, alongside a private GitHub-authenticated Content Studio and an optional, disabled-by-default daily editorial automation pipeline.
+Orbyte is an independent technology publication built with Astro 7 SSR on Cloudflare Workers and Cloudflare D1. It covers artificial intelligence, software engineering, robotics, cybersecurity, cloud infrastructure, space research, semiconductors, and innovation across India and globally, alongside a private GitHub-authenticated Content Studio, a public project activity archive, and a supervised daily editorial automation pipeline.
+
+
+**Live publication:** [orbyte.debajyoti-475.workers.dev](https://orbyte.debajyoti-475.workers.dev/) · [My Activity archive](https://orbyte.debajyoti-475.workers.dev/activity)
+
+**Author:** [GitHub](https://github.com/CoderDebajyoti) · [LinkedIn](https://www.linkedin.com/in/debajyoti-das-76a9aa284/) · [X](https://x.com/db0zoti/) · [Instagram](https://www.instagram.com/dbo.zoti/)
 
 ---
 
@@ -27,18 +32,19 @@ Orbyte is an independent technology publication built with Astro 7 SSR on Cloudf
 
 ## Current Development Status
 
-Orbyte is under active local development and has **not yet been deployed to production** or connected to live production credentials.
+Orbyte is **deployed to Cloudflare Workers** at the live URL above. Production D1 and GitHub OAuth are configured; the owner has verified production admin sign-in. The first production automation workflow has been triggered in **Draft only** mode and awaits validation. Public demo, local draft, and local activity data are not automatically copied into production.
 
 | Area | Status | Notes and Verification Evidence |
 | :--- | :--- | :--- |
-| Public editorial frontend | Implemented | Homepage (`/`), article detail pages (`/articles/[slug]`), 404 view, SEO/Open Graph/JSON-LD, and AI disclosures build cleanly (`npm run build`). Falls back to 7 static demonstration articles when D1 is unavailable or unmigrated. |
-| Cloudflare D1 schema and seeding | Implemented & Tested | Migrations `0001`–`0003` and idempotent local seeder ([scripts/seed-local-d1.ts](scripts/seed-local-d1.ts)). Schemas exercised via `node:sqlite` in automated tests. |
-| Admin authentication (OAuth + D1 sessions) | Implemented & Mock-Tested | PKCE S256 GitHub OAuth, numeric `ADMIN_GITHUB_ID` check, HMAC-SHA-256 hashed sessions, and CSRF/origin guards verified by `tests/auth-security.test.mjs` and `tests/admin-flow.test.mjs` using mocked GitHub responses and in-memory SQLite. Live OAuth requires local `.dev.vars` credentials. |
-| Content Studio article CRUD and manual sharing | Implemented & Mock-Tested | Draft/publish/unpublish/archive workflows, 50-word summary check, atomic D1 source writes, and manual X/LinkedIn share links verified by `tests/admin-articles.test.mjs` and `tests/admin-share.test.mjs`. |
-| Free-tier daily editorial automation | Implemented Locally (Paused) | Bounded Workers AI pipeline ([scripts/automation/daily.py](scripts/automation/daily.py), [.github/workflows/orbyte-daily.yml](.github/workflows/orbyte-daily.yml), `/admin/automation`, `/api/automation/run`) verified with mocked feeds/AI in `tests/automation.test.mjs` and `tests/test_automation.py`. Disabled by default (`mode = 'off'`). |
-| Local automation draft preview helper | In Progress (Uncommitted) | Untracked helper `scripts/automation/local_preview.py` and an uncommitted update in `src/lib/admin/automation.ts` (returning `mode` in `no_fresh_source` responses) exist in the current working copy for localhost draft testing. |
-| Publication analytics | Planned | Listed as `Planned` on the `/admin` dashboard; no analytics tracking or dashboard routes are implemented. |
-| Production deployment | Not Performed | No remote Cloudflare Worker, remote D1 database, production GitHub OAuth app, or active GitHub Actions schedule has been provisioned. |
+| Public editorial frontend | Live | Homepage, paginated My Activity archive, article pages, AI disclosures, and SEO metadata. Homepage and archive returned HTTP 200 in production. |
+| Cloudflare D1 schema | Production configured | Three migrations applied to the production database; local demonstration seeding is optional and separate. |
+| Admin authentication | Live and verified | Unauthorized requests redirect to GitHub login; the owner successfully signed in to the production Content Studio. |
+| Content Studio article management | Implemented and tested | Draft/edit/publish/unpublish/archive, validated source URLs, date sorting, clickable breadcrumbs and manual X/LinkedIn sharing. |
+| My Activity | Implemented | Homepage shows two published verified GitHub updates; archive opens all updates, ten per page. |
+| Free-tier editorial automation | Draft-only production validation | GitHub Actions workflow activated; first live draft run is queued. Auto-publishing is not enabled. |
+| Local automation preview | Implemented and tested | A supervised real Workers AI local draft previously completed successfully. |
+| Publication analytics | Planned | No analytics tracking or dashboard routes are implemented yet. |
+| Production deployment | Live | Cloudflare Workers Builds connected to GitHub; separate production OAuth and D1 bindings. |
 
 ---
 
@@ -46,15 +52,17 @@ Orbyte is under active local development and has **not yet been deployed to prod
 
 ### Public Publication
 
-- **Server-rendered editorial UI**: Homepage featuring a hero intro, editorial/about sidebar, primary featured article, and a grid of up to 6 latest published articles.
+- **Server-rendered editorial UI**: Homepage featuring a hero intro, author sidebar with social links, two verified recent project updates and a separate activity archive, primary featured article, and up to 6 latest published news articles.
 - **Structured article pages**: Supports 7 ordered prose sections (`introduction`, `backgroundContext`, `development`, `technicalExplanation`, `whyItMatters`, `indiaGlobalImpact`, `conclusion`), IST publication timestamps, reading-time calculation, cover attribution, AI-assisted disclosures, `Sources & References`, and up to 3 related articles.
-- **Resilient D1 fallback**: When the `DB` binding is absent or tables are uninitialized, [src/lib/articles-repo.ts](src/lib/articles-repo.ts) falls back to the 7 demonstration dispatches in [src/data/articles.ts](src/data/articles.ts). Once D1 is initialized, the homepage queries only `status = 'published'` rows.
+- **Resilient D1 fallback**: When the `DB` binding is absent or tables are uninitialized, [src/lib/articles-repo.ts](src/lib/articles-repo.ts) falls back to the 7 demonstration dispatches in [src/data/articles.ts](src/data/articles.ts). Once D1 is initialized, public queries exclude drafts and archived articles.
+- **Source-based visual policy**: Verified first-party PIB photos may be used with attribution. When no suitable image is available, real articles use a text-only layout instead of generic editorial illustrations.
+- **My Activity**: Verified public GitHub-based posts appear separately at `/activity` with pagination. The homepage displays only the latest two.
 - **Metadata & SEO**: Canonical URLs (when `Astro.site` is configured), Open Graph tags, Twitter/X summary cards, JSON-LD `Article` structured data, and `noindex` headers/meta on admin and 404 pages.
 
 ### Protected Content Studio (`/admin`)
 
 - **Hardened single-admin access**: Middleware ([src/middleware.ts](src/middleware.ts)) intercepts `/admin*` and `/api/admin*`. Sign-in uses GitHub OAuth 2.0 with PKCE S256, signed short-lived state cookies, minimal OAuth scope (omitted), constant-time verification against immutable numeric `ADMIN_GITHUB_ID`, and Cloudflare Rate Limiting (`AUTH_RATE_LIMIT`, 10 requests per 60 seconds).
-- **Hashed D1 sessions**: 256-bit random session tokens stored in `admin_sessions` strictly as domain-separated HMAC-SHA-256 hex digests (`12`-hour TTL, `__Host-orbyte_session` on HTTPS, `orbyte_session` on local HTTP).
+- **Hashed D1 sessions**: 256-bit random session tokens stored in `admin_sessions` strictly as domain-separated HMAC-SHA-256 hex digests (`1`-hour maximum TTL, `__Host-orbyte_session` on HTTPS, `orbyte_session` on local HTTP).
 - **Strict origin & CSRF controls**: Canonical `APP_ORIGIN` enforcement, same-origin validation (`Origin` or `Sec-Fetch-Site: same-origin` + `Referer`) for `POST` mutations, `Cache-Control: private, no-store`, and `Referrer-Policy: same-origin` applied only to authenticated admin HTML documents.
 - **Article lifecycle management**: Create drafts, edit existing posts while preserving immutable slugs, publish (requiring at least one body section and one HTTP/HTTPS source URL for non-demonstration articles), unpublish back to draft, or archive without hard deletion. Supports `news` and `github-update` article kinds, pagination (`25` per page), status filtering, and chronological IST sorting.
 - **Manual social share composers**: Published articles render manual `Share to X` and `Share to LinkedIn` links when `APP_ORIGIN` is a valid public HTTPS domain. Nothing posts automatically.
@@ -140,7 +148,7 @@ flowchart TD
 ├── scripts/
 │   ├── automation/
 │   │   ├── daily.py                 # Stdlib-only automation runner (sources, Workers AI, API)
-│   │   └── local_preview.py         # Uncommitted localhost-only draft test helper
+│   │   └── local_preview.py         # Localhost-only draft test helper
 │   └── seed-local-d1.ts             # Idempotent local D1 seeder for demonstration articles
 ├── src/
 │   ├── components/
@@ -310,6 +318,7 @@ Once running:
 | Route | Auth Required | Purpose |
 | :--- | :--- | :--- |
 | `/` | Public | Editorial homepage (featured article + up to 6 latest published articles) |
+| `/activity` | Public | Published GitHub project updates, paginated ten per page |
 | `/articles/[slug]` | Public | Article reader view with 7 sections, sources, reading time, and related articles |
 | `/admin/login` | Public (noindex) | GitHub OAuth sign-in page |
 | `/admin` | Admin Session | Content Studio dashboard (`/admin/articles`, `/admin/automation`, Planned Analytics) |
@@ -337,11 +346,11 @@ All automated tests run locally without live GitHub OAuth, Workers AI, or Resend
 
 | Command | Purpose | Latest Verified Result |
 | :--- | :--- | :--- |
-| `node --test tests/*.test.mjs` | Run crypto, cookie, OAuth, admin flow, article CRUD, sharing, and automation JS tests | 27 passed, 0 failed across 5 test files |
-| `python -B -m unittest discover -s tests -p test_automation.py -v` | Run Python feed/PIB parsing, budget, schedule, and mocked pipeline tests | 9 passed (`OK`) |
+| `node --test tests/*.test.mjs` | Run crypto, cookie, OAuth, admin flow, article CRUD, sharing, and automation JS tests | 29 passed, 0 failed across 5 test files |
+| `python -B -m unittest discover -s tests -p test_automation.py -v` | Run Python feed/PIB parsing, budget, schedule, and mocked pipeline tests | 10 passed (`OK`) |
 | `npm run cf:types` | Regenerate `.cloudflare/types/index.d.ts` from `cloudflare.config.ts` | Exited 0 |
 | `npx --no-install tsc --noEmit` | Run strict TypeScript typechecking | Exited 0 (no errors) |
-| `npm run build` | Build production SSR bundle into `.cloudflare/output/v1/` | Completed cleanly (`Server built in 1.63s` with `ASTRO_TELEMETRY_DISABLED=1`; see note below) |
+| `npm run build` | Build production SSR bundle into `.cloudflare/output/v1/` | Completed locally and in Cloudflare Workers Builds |
 
 > **Restricted/Sandboxed Environment Note:** Running `npm run build` inside an environment without write permission to the user Astro telemetry config directory (`AppData\Roaming\astro\Config` on Windows) fails with `EPERM` during telemetry initialization. Setting `ASTRO_TELEMETRY_DISABLED=1` allows the build to complete cleanly.
 
@@ -349,13 +358,16 @@ All automated tests run locally without live GitHub OAuth, Workers AI, or Resend
 
 ## Deployment
 
-Production deployment has **not** been executed yet. Deploying Orbyte to Cloudflare Workers and D1 requires:
+Production is hosted on Cloudflare Workers with a separate production D1 database. The GitHub repository is connected via Workers Builds; code pushes to the production branch trigger deployment, while published content is stored in D1 without daily Git commits or redeployment.
 
-1. Provisioning a remote Cloudflare D1 database and setting `CLOUDFLARE_D1_DATABASE_ID` in the deployment environment (or updating [cloudflare.config.ts](cloudflare.config.ts)).
-2. Applying migrations `0001` through `0003` to the remote D1 database.
-3. Creating a dedicated production GitHub OAuth App pointing to the HTTPS production origin (`https://<your-domain>/api/admin/auth/callback`).
-4. Building (`npm run build` into `.cloudflare/output/v1/`), deploying the Worker via the Cloudflare CLI (`cf`), and provisioning production text bindings (`GITHUB_CLIENT_ID`, `ADMIN_GITHUB_ID`, `APP_ORIGIN`) and secrets (`GITHUB_CLIENT_SECRET`, `SESSION_SECRET`, `AUTOMATION_SECRET`) via `cf workers secrets update`.
-5. Following the supervised rollout checklist in [docs/automation.md](docs/automation.md) before switching automation from `Paused` to `Draft only` or `Auto-publish`.
+- **Public site:** [Orbyte](https://orbyte.debajyoti-475.workers.dev/)
+- **Build command:** `npx cf build`
+- **Deploy command:** `npx cf deploy --prebuilt` (the initial configuration reconciliation used the documented `--force` flag; remove it after reconciliation).
+- **Production branch:** `main`; public version-preview URLs are disabled.
+- **Production D1:** apply migrations `0001`–`0003` and set `CLOUDFLARE_D1_DATABASE_ID` as a build variable.
+- **Production OAuth:** create a separate GitHub OAuth app using `<APP_ORIGIN>/api/admin/auth/callback`; set the three text bindings in the build environment and configure the three required secrets as runtime secrets. Keep production and local credentials separate.
+
+The production admin login has been verified. Follow the supervised rollout checklist in [docs/automation.md](docs/automation.md): verify the first real production draft, review its sources and output, then explicitly choose whether to enable auto-publish. The GitHub Actions workflow starts only when the required free-tier settings and secrets are configured. No credentials or secret values belong in this repository.
 
 ---
 
@@ -364,9 +376,8 @@ Production deployment has **not** been executed yet. Deploying Orbyte to Cloudfl
 ### Known Limitations
 
 - **Category navigation**: Category links in [src/data/site.ts](src/data/site.ts) point to homepage anchors (`/#latest-articles`, `/#featured-article`) rather than dedicated category filter pages (`/categories/[slug]`).
-- **Search and public pagination**: No public article search, tag pages, or homepage pagination beyond the featured article and latest 6 articles exist yet.
+- **Search and public pagination**: The separate activity archive is paginated; general news search, tag pages and homepage news pagination remain unimplemented.
 - **Source verification**: The Content Studio validates that source URLs use `http://` or `https://`, but does not fetch or verify external links automatically (`article_sources.verified` remains `0` for manual entries).
-- **Social profiles hidden**: `SOCIAL_LINKS` in [src/data/site.ts](src/data/site.ts) currently have empty URLs, so sidebar social links remain hidden until populated.
 - **Localhost restrictions**: Manual social sharing (`Share to X` / `Share to LinkedIn`) and the scheduled `daily.py` automation intentionally refuse `localhost` and non-HTTPS origins.
 - **Single-admin design**: Authorization supports a single `ADMIN_GITHUB_ID` rather than multi-user roles.
 - **Static fallback naming legacy**: Some demonstration copy in [src/data/articles.ts](src/data/articles.ts) and a comment in [migrations/0001_initial_schema.sql](migrations/0001_initial_schema.sql) still reference the pre-rebrand name *Das Tech Notes*, and `demo-004` uses legacy slug `software-development` (mapped automatically to `software-engineering` when edited in Content Studio).
@@ -374,7 +385,7 @@ Production deployment has **not** been executed yet. Deploying Orbyte to Cloudfl
 ### Planned / Unimplemented
 
 - **Analytics**: Shown as `Planned` on `/admin`; not implemented.
-- **Production launch & supervised automation rollout**: Remote Cloudflare Workers/D1 provisioning, production OAuth verification, and real Workers AI draft review remain pending.
+- **Supervised automation rollout**: Production is deployed and OAuth verified; first production AI draft validation, auto-publish approval and optional email notifications remain pending.
 
 ---
 
