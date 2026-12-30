@@ -1,0 +1,29 @@
+---
+import { tryGetAuthConfig } from '../../lib/auth/config.ts';
+import { articleShareLinks } from '../../lib/admin/share.ts';
+interface Props { article: { slug: string; title: string; status: string } }
+const { article } = Astro.props;
+const links = articleShareLinks(tryGetAuthConfig()?.appOrigin, article);
+---
+{article.status === 'published' && (
+  <section class="sharing" id="sharing" aria-labelledby="sharing-title">
+    <h2 id="sharing-title">Share article</h2>
+    <p class="hint">Open a post composer to review and share this article yourself. Nothing is posted automatically.</p>
+    <div class="share-actions">
+      {links ? <>
+        <a class="admin-button" href={links.x} target="_blank" rel="noopener noreferrer">Share to X</a>
+        <a class="admin-button" href={links.linkedin} target="_blank" rel="noopener noreferrer">Share to LinkedIn</a>
+      </> : <>
+        <button type="button" disabled>Share to X</button>
+        <button type="button" disabled>Share to LinkedIn</button>
+      </>}
+    </div>
+    {!links && <p class="hint">Sharing is available after deployment with the public HTTPS site address. Localhost is not a public article link.</p>}
+  </section>
+)}
+<style>
+.sharing{border:1px solid var(--color-border);padding:1.3rem;margin:1.5rem 0;max-width:54rem;scroll-margin-top:1rem}
+.share-actions{display:flex;gap:.75rem;flex-wrap:wrap;margin-top:.8rem}
+.share-actions button:disabled{opacity:.55;cursor:not-allowed}
+.sharing .hint{margin-top:.5rem}
+</style>

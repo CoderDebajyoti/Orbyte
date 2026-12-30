@@ -1,0 +1,80 @@
+---
+import ArticleSharing from './ArticleSharing.astro';
+import { TECHNOLOGY_CATEGORIES } from '../../data/site.ts';
+import { ARTICLE_SECTION_ORDER } from '../../data/articles.ts';
+import { formatPublishedDisplay } from '../../lib/articles-repo.ts';
+import { COVER_OPTIONS, IMAGE_TYPES, MAX_SOURCES, type ArticleForm, type AdminArticle } from '../../lib/admin/articles.ts';
+interface Props { form:ArticleForm; article?:AdminArticle|null; error?:string|null; saved?:string|null }
+const {form,article,error,saved}=Astro.props;
+const rows = Array.from({length:MAX_SOURCES},(_,i)=>form.sources[i]??{title:'',publisher:'',url:''});
+const editing=Boolean(article);
+const status=article?.row.status;
+---
+<h1>{editing?'Edit article':'New article'}</h1>
+<p class="hint">{editing?'Current status: '+status+'. Edits retain the existing URL.':'Drafts are private until you choose Publish.'}</p>
+{article && <p class="hint">First published: {article.row.published_at ? <time datetime={article.row.published_at}>{formatPublishedDisplay(article.row.published_at).displayDate} &middot; {formatPublishedDisplay(article.row.published_at).displayTime}</time> : 'Not yet published'}</p>}
+{article?.row.is_demonstration===1 && <p class="admin-alert">This is a demonstration article. It will retain its demonstration label.</p>}
+{error && <p class="admin-alert" role="alert">{error}</p>}
+{saved && <p class="admin-success" role="status">Article {saved==='published'?'published':saved==='archived'?'archived':'saved as draft'}.</p>}
+{article && <ArticleSharing article={article.row} />}
+<form class="article-editor" method="post">
+  <section>
+    <h2>Editorial details</h2>
+    <label>Title <input name="title" required maxlength="160" value={form.title} /></label>
+    <label>Slug <input name="slug" maxlength="120" pattern="[a-z0-9]+(-[a-z0-9]+)*" value={form.slug} readonly={editing} placeholder="Optional; generated from title" /></label>
+    <label>Subtitle <input name="subtitle" maxlength="240" value={form.subtitle} /></label>
+    <label>Feed summary <small>Maximum 50 words</small><textarea name="excerpt" rows="3" maxlength="500" required>{form.excerpt}</textarea></label>
+    <div class="field-grid">
+      <label>Category <select name="category" required>{TECHNOLOGY_CATEGORIES.map(c=><option value={c.slug} selected={c.slug===form.categorySlug}>{c.name}</option>)}</select></label>
+      <label>Article type <select name="article_kind"><option value="news" selected={form.kind==='news'}>News</option><option value="github-update" selected={form.kind==='github-update'}>GitHub commit update</option></select></label>
+      <label>Region <select name="region"><option selected={form.region==='India'}>India</option><option selected={form.region==='Global'}>Global</option></select></label>
+    </div>
+    <div class="checks"><label><input type="checkbox" value="1" name="ai_assisted" checked={form.aiAssisted}/> AI-assisted disclosure</label><label><input type="checkbox" value="1" name="featured" checked={form.featured}/> Featured</label></div>
+  </section>
+  <section>
+    <h2>Cover image</h2>
+    <label>Cover path or HTTPS image URL<input required name="cover_image" list="cover-options" value={form.coverImage} maxlength="2048"/></label>
+    <datalist id="cover-options">{COVER_OPTIONS.map(p=><option value={p}/>)}</datalist>
+    <label>Image description (alt text)<input required name="cover_alt" value={form.coverAlt} maxlength="240"/></label>
+    <div class="field-grid">
+      <label>Image source <select name="image_type"><option value="">Not specified</option>{IMAGE_TYPES.map(t=><option value={t} selected={t===form.imageType}>{t}</option>)}</select></label>
+      <label>Attribution <input name="image_attribution" value={form.imageAttribution} maxlength="300"/></label>
+    </div>
+  </section>
+  <section>
+    <h2>Article body</h2>
+    <p class="hint">Use plain text. Separate paragraphs with a blank line. Only populated sections appear publicly.</p>
+    {ARTICLE_SECTION_ORDER.map(s=><label>{s.heading}<textarea name={'section_'+s.key} rows="5" maxlength="8000">{form.sections[s.key]??''}</textarea></label>)}
+  </section>
+  <section>
+    <h2>Sources &amp; references</h2>
+    <p class="hint">A real article requires a source link before publishing. Open references and check accuracy before you publish.</p>
+    {rows.map((s,i)=><details open={i===0||Boolean(s.title||s.publisher||s.url)}><summary>Source {i+1}{s.title?' – '+s.title:''}</summary>
+      <label>Title <input name="source_title" maxlength="200" value={s.title}/></label>
+      <label>Publisher <input name="source_publisher" maxlength="120" value={s.publisher}/></label>
+      <label>URL <input type="url" name="source_url" maxlength="2048" value={s.url}/></label>
+    </details>)}
+  </section>
+  <div class="editor-actions">
+    <button name="intent" value="draft" type="submit">{status==='published'?'Unpublish to draft':'Save draft'}</button>
+    <button name="intent" value="publish" type="submit" class="primary">{status==='published'?'Save and update public article':'Publish article'}</button>
+    <a class="admin-button" href="/admin/articles">Back to articles</a>
+  </div>
+</form>
+{article && article.row.status!=='archived' && <form method="post" class="archive-form"><p class="hint">Archive removes the article from the public site without deleting it.</p><button type="submit" name="intent" value="archive">Archive article</button></form>}
+{article?.row.status==='published' && <p><a href={'/articles/'+article.row.slug} target="_blank" rel="noopener">View public article ↗</a></p>}
+<style>
+  .article-editor{display:grid;gap:1.3rem;max-width:54rem;margin:1.5rem 0}
+  section{border:1px solid var(--color-border);padding:1.3rem;display:grid;gap:1rem}
+  label{display:grid;gap:.35rem;font-weight:550;font-size:.92rem}
+  label small{font-weight:400;color:var(--color-ink-secondary)}
+  input:not([type=checkbox]),select,textarea{width:100%;font:inherit;font-weight:400;color:inherit;border:1px solid var(--color-border-strong);background:var(--color-surface-muted,#f5f5f1);border-radius:.2rem;padding:.6rem;box-sizing:border-box}
+  textarea{resize:vertical;line-height:1.55}
+  .field-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:1rem}
+  .checks,.editor-actions{display:flex;flex-wrap:wrap;gap:1rem}
+  .checks label{display:flex;align-items:center}
+  details{border:1px solid var(--color-border);padding:.75rem}
+  details label{margin-top:.75rem}
+  summary{cursor:pointer}
+  .archive-form{border-top:1px solid var(--color-border);padding-top:1rem;max-width:54rem}
+</style>

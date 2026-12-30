@@ -1,0 +1,23 @@
+---
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import ArticleEditor from '../../../components/admin/ArticleEditor.astro';
+import { getD1Database } from '../../../lib/db.ts';
+import { emptyForm, readEditorRequest, readArticleForm, getSaveIntent, saveAdminArticle, ArticleValidationError } from '../../../lib/admin/articles.ts';
+export const prerender=false;
+if(!Astro.locals.adminSession)return Astro.redirect('/admin/login',302);
+const db=getD1Database();
+let form=emptyForm(),error:string|null=null;
+if(!db){Astro.response.status=503;error='Article storage is unavailable.';}
+else if(Astro.request.method==='POST'){
+  try{
+    const data=await readEditorRequest(Astro.request);
+    form=readArticleForm(data);
+    const intent=getSaveIntent(data);
+    const id=await saveAdminArticle(db,form,intent);
+    return Astro.redirect('/admin/articles/'+encodeURIComponent(id)+'?saved='+(intent==='publish'?'published':'draft'),303);
+  }catch(e){Astro.response.status=e instanceof ArticleValidationError?e.status:503;error=e instanceof ArticleValidationError?e.message:'Article could not be saved. Please try again.';}
+}else if(Astro.request.method!=='GET'&&Astro.request.method!=='HEAD'){return new Response('Method not allowed.',{status:405,headers:{Allow:'GET, HEAD, POST'}});}
+---
+<AdminLayout title="New article">
+  <ArticleEditor form={form} error={error}/>
+</AdminLayout>

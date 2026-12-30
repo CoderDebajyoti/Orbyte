@@ -191,6 +191,7 @@ test('logout rejects GET and cross-origin attempts, revokes only the selected se
 test('authenticated HTML permits same-origin form submissions without relaxing CSRF validation or callback privacy', async () => {
   const html = new Response('<html></html>', {headers: {'Content-Type': 'text/html; charset=utf-8'}});
   assert.equal(http.withAdminHeaders(html, true).headers.get('referrer-policy'), 'same-origin');
+  assert.equal(http.withAdminHeaders(new Response('<html>Validation error</html>', {status:400,headers:{'Content-Type':'text/html'}}), true).headers.get('referrer-policy'), 'same-origin');
   assert.equal(http.withAdminHeaders(new Response(null, {status: 303}), true).headers.get('referrer-policy'), 'no-referrer');
   assert.equal(http.withAdminHeaders(new Response('api'), false).headers.get('referrer-policy'), 'no-referrer');
   const {db, sqlite} = database();

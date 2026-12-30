@@ -54,7 +54,7 @@ export function withAdminHeaders(response: Response, authenticatedDocument = fal
   // A no-referrer document makes browser form POSTs send Origin: null.
   // Permit same-origin referrers only on authenticated HTML documents.
   // OAuth callbacks, redirects, and APIs retain no-referrer.
-  if (authenticatedDocument && response.ok &&
+  if (authenticatedDocument && !(response.status >= 300 && response.status < 400) &&
       headers.get('content-type')?.toLowerCase().includes('text/html')) {
     headers.set('Referrer-Policy', 'same-origin');
   }

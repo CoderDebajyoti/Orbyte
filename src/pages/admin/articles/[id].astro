@@ -1,0 +1,33 @@
+---
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import ArticleEditor from '../../../components/admin/ArticleEditor.astro';
+import { getD1Database } from '../../../lib/db.ts';
+import { getAdminArticle, formForArticle, readEditorRequest, readArticleForm, getSaveIntent, saveAdminArticle, archiveAdminArticle, ArticleValidationError, type AdminArticle, type ArticleForm } from '../../../lib/admin/articles.ts';
+export const prerender=false;
+if(!Astro.locals.adminSession)return Astro.redirect('/admin/login',302);
+const db=getD1Database(),id=Astro.params.id??'';
+let article:AdminArticle|null=null,form:ArticleForm|null=null,error:string|null=null;
+try{
+  if(!db)throw new Error();
+  article=await getAdminArticle(db,id);
+  if(!article)throw new ArticleValidationError('Article not found.',404);
+  form=formForArticle(article);
+  if(Astro.request.method==='POST'){
+    const data=await readEditorRequest(Astro.request);
+    if(data.get('intent')==='archive'){
+      await archiveAdminArticle(db,id);
+      return Astro.redirect('/admin/articles/'+encodeURIComponent(id)+'?saved=archived',303);
+    }
+    form=readArticleForm(data);
+    form.slug=article.row.slug;
+    const intent=getSaveIntent(data);
+    await saveAdminArticle(db,form,intent,id);
+    return Astro.redirect('/admin/articles/'+encodeURIComponent(id)+'?saved='+(intent==='publish'?'published':'draft'),303);
+  }else if(Astro.request.method!=='GET'&&Astro.request.method!=='HEAD'){return new Response('Method not allowed.',{status:405,headers:{Allow:'GET, HEAD, POST'}});}
+}catch(e){Astro.response.status=e instanceof ArticleValidationError?e.status:503;error=e instanceof ArticleValidationError?e.message:'Article could not be loaded or saved. Please try again.';}
+const savedValue=Astro.url.searchParams.get('saved');
+const saved=['draft','published','archived'].includes(savedValue??'')?savedValue:null;
+---
+<AdminLayout title="Edit article">
+  {article&&form?<ArticleEditor form={form} article={article} error={error} saved={error?null:saved}/>:<><h1>Article unavailable</h1><p role="alert" class="admin-alert">{error}</p><a href="/admin/articles">Back to articles</a></>}
+</AdminLayout>

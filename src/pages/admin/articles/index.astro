@@ -1,0 +1,89 @@
+---
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import { getD1Database } from '../../../lib/db.ts';
+import { formatPublishedDisplay } from '../../../lib/articles-repo.ts';
+import { listAdminArticles, PAGE_SIZE, type ArticleStatus, type PublicationSort } from '../../../lib/admin/articles.ts';
+export const prerender=false;
+if(!Astro.locals.adminSession)return Astro.redirect('/admin/login',302);
+const db=getD1Database();
+const requested=Astro.url.searchParams.get('status');
+const filter:ArticleStatus|'all'=requested==='draft'||requested==='published'||requested==='archived'?requested:'all';
+const sort:PublicationSort=Astro.url.searchParams.get('sort')==='oldest'?'oldest':'newest';
+const page=Number.parseInt(Astro.url.searchParams.get('page')??'1',10);
+let result:Awaited<ReturnType<typeof listAdminArticles>>={rows:[],total:0,page:1};
+let error=false;
+try{if(!db)throw new Error();result=await listAdminArticles(db,filter,page,sort);}catch{error=true;Astro.response.status=503;}
+const pages=Math.max(1,Math.ceil(result.total/PAGE_SIZE));
+const sortHref=(order:PublicationSort)=>'/admin/articles?'+new URLSearchParams({status:filter,sort:order}).toString();
+const href=(p:number)=>'/admin/articles?'+new URLSearchParams({status:filter,sort,page:String(p)}).toString();
+---
+<AdminLayout title="Articles">
+  <div class="heading"><div><p class="muted">Content Studio / Articles</p><h1>Articles</h1><p class="hint">Manage drafts, published articles and archived content.</p></div><a class="admin-button primary" href="/admin/articles/new">+ New article</a></div>
+  <form method="get" class="filter"><input type="hidden" name="sort" value={sort}/><label for="status">Status</label><select id="status" name="status">
+    {['all','draft','published','archived'].map(s=><option value={s} selected={filter===s}>{s==='all'?'All articles':s}</option>)}
+  </select><button>Filter</button></form>
+  {error ? <p class="admin-alert" role="alert">Articles could not be loaded. Please try again.</p> : <>
+    <p class="muted">{result.total} articles · page {result.page} of {pages}</p>
+    {result.rows.length===0 ? <p>No matching articles. <a href="/admin/articles/new">Create an article</a>.</p> :
+      <div class="table-wrap" role="region" aria-label="Articles table" tabindex="0">
+        <table>
+          <colgroup><col class="title-col"/><col class="status-col"/><col class="category-col"/><col class="date-col"/><col class="actions-col"/></colgroup>
+          <thead><tr><th scope="col">Article</th><th scope="col">Status</th><th scope="col">Category</th><th scope="col"><details class="sort-menu"><summary aria-label={'Sort publish time; current order: '+sort}>Publish time (IST) <span aria-hidden="true">&#9662;</span></summary><div class="sort-options"><a href={sortHref('newest')} aria-current={sort==='newest'?'true':undefined}>Newest first {sort==='newest'&&'✓'}</a><a href={sortHref('oldest')} aria-current={sort==='oldest'?'true':undefined}>Oldest first {sort==='oldest'&&'✓'}</a></div></details></th><th scope="col">Actions</th></tr></thead>
+          <tbody>
+            {result.rows.map(row=>{
+              const editUrl='/admin/articles/'+encodeURIComponent(row.id);
+              const published=row.published_at ? formatPublishedDisplay(row.published_at) : null;
+              return <tr class:list={{ 'github-update': row.article_kind==='github-update' }}>
+                <td><div class="article-cell"><a class="article-title" href={editUrl} title={row.title}>{row.title}</a>{row.article_kind==='github-update'&&<span class="commit-label" title="GitHub commit update">GitHub</span>}{row.is_demonstration===1&&<span class="sample" title="Demonstration article">Sample</span>}</div></td>
+                <td><span class={'badge '+row.status}>{row.status}</span></td>
+                <td><span class="category" title={row.category_name}>{row.category_name}</span></td>
+                <td>{published ? <time datetime={row.published_at!}>{published.displayDate} &middot; {published.displayTime.replace(/ IST$/,'')}</time> : <span class="muted">Not yet published</span>}</td>
+                <td><div class="actions"><a href={editUrl}>Edit</a>{row.status==='published'&& <><a href={'/articles/'+row.slug} target="_blank" rel="noopener noreferrer">View &#8599;</a><a href={editUrl+'#sharing'}>Share</a></>}</div></td>
+              </tr>;
+            })}
+          </tbody>
+        </table>
+      </div>}
+    <nav class="pagination" aria-label="Pages">{result.page>1&&<a href={href(result.page-1)}>← Previous</a>}{result.page<pages&&<a href={href(result.page+1)}>Next →</a>}</nav>
+  </>}
+</AdminLayout>
+<style>
+  .heading{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:1rem}
+  .filter{display:flex;align-items:center;gap:.75rem;margin:1.75rem 0}
+  select{font:inherit;color:inherit;background:var(--color-surface-muted,#f5f5f1);border:1px solid var(--color-border);padding:.6rem}
+  .table-wrap{overflow-x:auto;margin-top:1.4rem}
+  table{border-collapse:collapse;table-layout:fixed;width:100%;min-width:61rem;text-align:left;font-size:.9rem}
+  .status-col{width:6.6rem}.category-col{width:12.6rem}.date-col{width:13.5rem}.actions-col{width:11.4rem}
+  th,td{padding:1rem .7rem;vertical-align:middle;white-space:nowrap}
+  th{padding-block:.65rem;font-size:.76rem;font-weight:500;letter-spacing:.025em;color:var(--color-ink-secondary);border-bottom:1px solid var(--color-border)}
+  th:first-child,td:first-child{padding-left:0}
+  th:last-child,td:last-child{padding-right:0}
+  tbody td{border-bottom:1px solid var(--color-border)}
+  tbody tr:last-child td{border-bottom:0}
+  .article-cell{display:flex;align-items:center;gap:.5rem;min-width:0}
+  .article-title,.category{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .article-title{font-weight:600;text-decoration:none}
+  .article-title:hover{text-decoration:underline}
+  .github-update .article-title{color:#225c9c}
+  .github-update td:first-child{box-shadow:inset 3px 0 #3979b5;padding-left:.7rem}
+  .commit-label{flex-shrink:0;font-size:.7rem;font-weight:600;color:#225c9c}
+  .github-update td{background:rgba(57,121,181,.045)}
+  .category{color:var(--color-ink-secondary)}
+  .sample{flex-shrink:0;font-size:.7rem;color:var(--color-ink-secondary)}
+  .badge{display:inline-flex;align-items:center;gap:.4rem;font-size:.79rem;text-transform:capitalize;color:var(--color-ink-secondary)}
+  .badge::before{content:'';width:.45rem;height:.45rem;border-radius:50%;background:currentColor;flex-shrink:0}
+  .badge.published{color:#24633d}
+  .badge.draft{color:#8b641f}
+  .actions{display:flex;align-items:center;gap:.65rem;white-space:nowrap}
+  .actions a{white-space:nowrap;font-weight:500;text-decoration:none}
+  .actions a:hover{text-decoration:underline}
+  time{font-variant-numeric:tabular-nums;font-size:.83rem;color:var(--color-ink-secondary)}
+  .sort-menu{position:relative;display:inline-block}
+  .sort-menu summary{list-style:none;cursor:pointer;display:flex;gap:.4rem;align-items:center}
+  .sort-menu summary::-webkit-details-marker{display:none}
+  .sort-options{position:absolute;top:calc(100% + .5rem);left:0;z-index:5;min-width:9rem;border:1px solid var(--color-border-strong);background:var(--color-surface,#fff);box-shadow:0 4px 16px #00000014;padding:.25rem;border-radius:.25rem}
+  .sort-options a{display:block;padding:.55rem .65rem;text-decoration:none;color:var(--color-ink);white-space:nowrap}
+  .sort-options a:hover,.sort-options a[aria-current=true]{background:var(--color-surface-muted,#f5f5f1)}
+  .table-wrap:has(.sort-menu[open]){min-height:10rem}
+  .pagination{display:flex;gap:1rem;margin-top:1.25rem}
+</style>
