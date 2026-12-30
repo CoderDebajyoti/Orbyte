@@ -1,0 +1,36 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+export const prerender = false;
+const session = Astro.locals.adminSession;
+if (!session) return Astro.redirect('/admin/login', 302);
+---
+<BaseLayout title="Content Studio | Orbyte" noindex={true}>
+  <main id="main-content" class="container studio">
+    <header class="studio-header">
+      <a class="brand" href="/">ORBYTE</a>
+      <form method="post" action="/api/admin/auth/logout"><button type="submit">Sign out</button></form>
+    </header>
+    <p class="eyebrow">Private workspace</p>
+    <h1>Content Studio</h1>
+    <p>You're securely signed in. Manage your independent technology publication here as each feature becomes available.</p>
+    <section class="studio-grid" aria-label="Publishing modules">
+      <article><h2>Articles</h2><p>Create, edit and publish posts.</p><span>Coming next</span></article>
+      <article><h2>Automation</h2><p>Manage scheduled technology news and GitHub updates.</p><span>Planned</span></article>
+      <article><h2>Analytics</h2><p>Review publication performance.</p><span>Planned</span></article>
+    </section>
+    <p class="session-status">Administrator session active.</p>
+  </main>
+</BaseLayout>
+<style>
+  .studio { padding-block: 2rem 4rem; }
+  .studio-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--color-border); padding-bottom: 1rem; margin-bottom: 3rem; }
+  .brand { font-weight: 600; letter-spacing: .15em; text-decoration: none; }
+  button { border: 1px solid var(--color-border); border-radius: .25rem; padding: .65rem 1rem; background: transparent; color: inherit; cursor: pointer; font: inherit; }
+  .eyebrow, .session-status { color: var(--color-ink-secondary); font-size: .85rem; }
+  h1 { font-size: clamp(2.25rem, 6vw, 4rem); margin: .5rem 0; }
+  .studio-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 1rem; margin: 2rem 0; }
+  article { border: 1px solid var(--color-border); padding: 1.2rem; }
+  article h2 { font-size: 1.3rem; }
+  article p { margin-block: .75rem; }
+  article span { font-size: .8rem; color: var(--color-ink-secondary); }
+</style>

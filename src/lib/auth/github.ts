@@ -214,7 +214,7 @@ export async function exchangeGitHubCodeForToken(options: {
   if (typeof record.error === 'string' && record.error.length > 0) {
     throw new GitHubAuthError(
       'TOKEN_EXCHANGE_FAILED',
-      `GitHub rejected the OAuth authorization code (${record.error}).`
+      `GitHub rejected the OAuth authorization code.`
     );
   }
 

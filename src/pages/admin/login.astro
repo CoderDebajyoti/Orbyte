@@ -1,0 +1,46 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { sanitizeAdminRedirectPath } from '../../lib/auth/oauth-state.ts';
+import { tryGetAuthConfig } from '../../lib/auth/config.ts';
+export const prerender = false;
+
+const next = sanitizeAdminRedirectPath(Astro.url.searchParams.get('next'));
+const enabled = Boolean(tryGetAuthConfig());
+const messages: Record<string, string> = {
+  denied: 'Sign-in was cancelled. Please try again.',
+  invalid: 'The sign-in request expired or was invalid. Please try again.',
+  forbidden: 'This GitHub account is not authorized to administer Orbyte.',
+  unavailable: 'Sign-in is temporarily unavailable. Please try again later.',
+};
+const error = Astro.url.searchParams.get('error');
+const errorMessage = error && Object.hasOwn(messages, error) ? messages[error] : null;
+const loginHref = '/api/admin/auth/login?' + new URLSearchParams({ next }).toString();
+if (!enabled) Astro.response.status = 503;
+---
+<BaseLayout title="Admin sign-in | Orbyte" noindex={true}>
+  <main id="main-content" class="admin-login container">
+    <a href="/" class="admin-brand">ORBYTE</a>
+    <section class="login-card" aria-labelledby="login-heading">
+      <p class="eyebrow">Private editorial workspace</p>
+      <h1 id="login-heading">Sign in to Orbyte</h1>
+      <p>Only the authorized administrator can access the content studio.</p>
+      {errorMessage && <p class="notice" role="alert">{errorMessage}</p>}
+      {enabled
+        ? <a class="primary" href={loginHref}>Continue with GitHub</a>
+        : <p class="notice" role="status">Admin sign-in is not configured yet.</p>}
+      <a class="back" href="/">Return to publication</a>
+    </section>
+  </main>
+</BaseLayout>
+<style>
+  .admin-login { min-height: 90vh; padding-block: 2rem; display: grid; align-content: start; }
+  .admin-brand { font-weight: 600; letter-spacing: .15em; text-decoration: none; }
+  .login-card { width: min(100%, 27rem); margin: clamp(3rem, 12vh, 7rem) auto 0; padding: clamp(1.5rem, 5vw, 2.5rem); border: 1px solid var(--color-border); }
+  .eyebrow { color: var(--color-ink-secondary); font-size: .78rem; text-transform: uppercase; letter-spacing: .12em; }
+  h1 { font-size: clamp(1.8rem, 5vw, 2.5rem); margin: .75rem 0; }
+  p { line-height: 1.6; }
+  .notice { padding: .75rem; border: 1px solid var(--color-border); margin: 1rem 0; }
+  .primary { display: flex; justify-content: center; padding: .8rem 1rem; background: #141413; color: white; text-decoration: none; margin: 1.5rem 0; border-radius: .25rem; }
+  .primary:focus-visible { outline: 2px solid #b8430e; outline-offset: 3px; }
+  .back { display: block; margin-top: 1rem; font-size: .9rem; }
+</style>

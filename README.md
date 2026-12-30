@@ -37,3 +37,12 @@ Orbyte is an independent technology publication exploring the technologies shapi
 | `npx tsc --noEmit`         | Run strict TypeScript typechecking                 |
 | `node --test`              | Run authentication and cryptographic unit tests    |
 | `npm run build`            | Build the production SSR bundle into `./dist/`     |
+
+
+## Admin authentication (Milestone 2)
+
+- Open `/admin` to reach the protected Content Studio; unauthenticated visitors are redirected to `/admin/login`.
+- Configure a local-only GitHub OAuth App with callback `<APP_ORIGIN>/api/admin/auth/callback`, copy `.env.example` to gitignored `.dev.vars`, and fill the required bindings. Use an immutable numeric GitHub user ID. Generate a 256-bit session secret locally; keep all secret values private and out of commits.
+- Start with `npm run dev -- --background` and use the exact configured origin. GitHub OAuth uses PKCE and signed state, D1 stores hashed session tokens, and logout accepts same-origin POST only.
+- Run `node --test tests/auth-security.test.mjs tests/admin-flow.test.mjs`, `npm run cf:types`, `npx tsc --noEmit` and `npm run build` before review. The real OAuth round trip requires configured credentials; automated tests mock GitHub and use isolated in-memory SQLite.
+- Article CRUD, automatic publishing, and analytics remain planned; they are not implemented by the dashboard shell.
