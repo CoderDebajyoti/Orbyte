@@ -1,5 +1,6 @@
 ---
 import AdminLayout from '../../layouts/AdminLayout.astro';
+import AdminBreadcrumb from '../../components/admin/AdminBreadcrumb.astro';
 import { getD1Database } from '../../lib/db.ts';
 import { readEditorRequest } from '../../lib/admin/articles.ts';
 import { getAutomationMode,getAutomationHistory,setAutomationMode,DAILY_NEURONS,MODEL } from '../../lib/admin/automation.ts';
@@ -18,7 +19,7 @@ try{
 }catch{error=true;Astro.response.status=503;}
 ---
 <AdminLayout title="Automation">
-  <p class="muted">Content Studio / Automation</p>
+  <AdminBreadcrumb items={[{label:'Automation',href:'/admin/automation'}]}/>
   <h1>Automation</h1>
   <p class="hint">One daily slot, with up to two meaningful GitHub updates per week. News and commits are selected from public sources.</p>
   {error?<p class="admin-alert">Automation settings are unavailable. Apply the local database migrations and try again.</p>:<>

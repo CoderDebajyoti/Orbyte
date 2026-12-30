@@ -1,5 +1,6 @@
 ---
 import AdminLayout from '../../../layouts/AdminLayout.astro';
+import AdminBreadcrumb from '../../../components/admin/AdminBreadcrumb.astro';
 import { getD1Database } from '../../../lib/db.ts';
 import { formatPublishedDisplay } from '../../../lib/articles-repo.ts';
 import { listAdminArticles, PAGE_SIZE, type ArticleStatus, type PublicationSort } from '../../../lib/admin/articles.ts';
@@ -18,7 +19,7 @@ const sortHref=(order:PublicationSort)=>'/admin/articles?'+new URLSearchParams({
 const href=(p:number)=>'/admin/articles?'+new URLSearchParams({status:filter,sort,page:String(p)}).toString();
 ---
 <AdminLayout title="Articles">
-  <div class="heading"><div><p class="muted">Content Studio / Articles</p><h1>Articles</h1><p class="hint">Manage drafts, published articles and archived content.</p></div><a class="admin-button primary" href="/admin/articles/new">+ New article</a></div>
+  <div class="heading"><div><AdminBreadcrumb items={[{label:'Articles',href:'/admin/articles'}]}/><h1>Articles</h1><p class="hint">Manage drafts, published articles and archived content.</p></div><a class="admin-button primary" href="/admin/articles/new">+ New article</a></div>
   <form method="get" class="filter"><input type="hidden" name="sort" value={sort}/><label for="status">Status</label><select id="status" name="status">
     {['all','draft','published','archived'].map(s=><option value={s} selected={filter===s}>{s==='all'?'All articles':s}</option>)}
   </select><button>Filter</button></form>

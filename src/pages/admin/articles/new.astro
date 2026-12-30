@@ -1,5 +1,6 @@
 ---
 import AdminLayout from '../../../layouts/AdminLayout.astro';
+import AdminBreadcrumb from '../../../components/admin/AdminBreadcrumb.astro';
 import ArticleEditor from '../../../components/admin/ArticleEditor.astro';
 import { getD1Database } from '../../../lib/db.ts';
 import { emptyForm, readEditorRequest, readArticleForm, getSaveIntent, saveAdminArticle, ArticleValidationError } from '../../../lib/admin/articles.ts';
@@ -19,5 +20,6 @@ else if(Astro.request.method==='POST'){
 }else if(Astro.request.method!=='GET'&&Astro.request.method!=='HEAD'){return new Response('Method not allowed.',{status:405,headers:{Allow:'GET, HEAD, POST'}});}
 ---
 <AdminLayout title="New article">
+  <AdminBreadcrumb items={[{label:'Articles',href:'/admin/articles'},{label:'New article',href:'/admin/articles/new'}]}/>
   <ArticleEditor form={form} error={error}/>
 </AdminLayout>

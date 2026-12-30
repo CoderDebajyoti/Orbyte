@@ -107,7 +107,7 @@ export async function reserveAutomation(db:D1Database,raw:unknown,now=new Date()
     ).bind(id,keys.day,keys.utc,keys.week,c.kind,mode,c.url,title,JSON.stringify(c),DAILY_NEURONS,now.toISOString(),mode,c.url,c.url,title,c.kind,keys.week).run();
     if(Number(result.meta?.changes)===1)return {status:'reserved',id,mode,candidate:c,budget:DAILY_NEURONS,model:MODEL,maxCalls:MAX_AI_CALLS} as const;
   }
-  return {status:'no_fresh_source'} as const;
+  return {status:'no_fresh_source',mode} as const;
 }
 const COVER:Record<string,string>={'ai-machine-learning':'/images/articles/ai-edge.svg','robotics-drones':'/images/articles/robotics-drone.svg','cybersecurity':'/images/articles/cybersecurity-grid.svg','software-engineering':'/images/articles/software-pipeline.svg','cloud-devops':'/images/articles/cloud-topology.svg','space-research':'/images/articles/space-orbit.svg'};
 export function validatedArticle(raw:unknown,c:Candidate,day:string):ArticleForm{

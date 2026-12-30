@@ -1,0 +1,22 @@
+---
+interface Crumb { label: string; href: string }
+interface Props { items: Crumb[] }
+const { items } = Astro.props;
+const crumbs: Crumb[] = [{label:'Content Studio',href:'/admin'},...items];
+---
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <ol>
+    {crumbs.map((crumb,index)=><li>
+      {index>0&&<span aria-hidden="true">/</span>}
+      <a href={crumb.href} aria-current={index===crumbs.length-1?'page':undefined}>{crumb.label}</a>
+    </li>)}
+  </ol>
+</nav>
+<style>
+.breadcrumb{margin-block:0 .6rem;color:var(--color-ink-secondary);font-size:.9rem}
+.breadcrumb ol{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;list-style:none;margin:0;padding:0}
+.breadcrumb li{display:flex;align-items:center;gap:.5rem}
+.breadcrumb a{color:inherit;text-decoration:none;text-underline-offset:.2em}
+.breadcrumb a:hover,.breadcrumb a:focus-visible{text-decoration:underline;color:var(--color-ink)}
+.breadcrumb a[aria-current="page"]{font-weight:600;color:var(--color-ink)}
+</style>
