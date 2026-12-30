@@ -103,6 +103,7 @@ const configuredSocials = SOCIAL_LINKS.filter((item) =>
         ))}
       </ul>
     ) : <p class="activity-note__empty">No published activity yet.</p>}
+    <a class="activity-note__archive" href="/activity">View all activity <span aria-hidden="true">&rarr;</span></a>
   </section>
   <hr class="publication-sidebar__divider" aria-hidden="true" />
 
@@ -145,6 +146,8 @@ const configuredSocials = SOCIAL_LINKS.filter((item) =>
   .activity-note__meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .65rem; font-family: var(--font-mono); font-size: .72rem; color: var(--color-ink-secondary); }
   .activity-note__meta span { color: var(--color-accent); overflow-wrap: anywhere; }
   .activity-note__title { display: inline-block; margin-top: .2rem; font-family: var(--font-serif); font-size: 1.05rem; line-height: 1.35; color: var(--color-ink); text-decoration: none; }
+  .activity-note__archive { align-self: flex-start; font-size: .8rem; color: var(--color-accent); text-decoration: none; margin-top: .3rem; }
+  .activity-note__archive:hover { text-decoration: underline; }
   .activity-note__title:hover { color: var(--color-accent); text-decoration: underline; }
 
   .publication-about {

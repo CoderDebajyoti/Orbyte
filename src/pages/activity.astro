@@ -1,0 +1,62 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Header from '../components/Header.astro';
+import Footer from '../components/Footer.astro';
+import { getD1Database } from '../lib/db';
+import { getPublicActivity } from '../lib/public-activity';
+import { SITE } from '../data/site';
+
+const PAGE_SIZE = 10;
+const requested = Number(Astro.url.searchParams.get('page') ?? '1');
+const page = Number.isSafeInteger(requested) && requested > 0 && requested <= 100000 ? requested : 1;
+const results = await getPublicActivity(getD1Database(), PAGE_SIZE + 1, (page - 1) * PAGE_SIZE);
+const items = results.slice(0, PAGE_SIZE);
+const hasNext = results.length > PAGE_SIZE;
+const format = new Intl.DateTimeFormat('en-IN', {timeZone:'Asia/Kolkata', day:'numeric', month:'short', year:'numeric'});
+---
+<BaseLayout title={`My Activity - ${SITE.name}`} description="Published updates from Debajyoti Das’s public software projects.">
+  <Header />
+  <main id="main-content" class="container activity-page">
+    <a class="back" href="/#my-activity">&larr; Back to home</a>
+    <header class="activity-header">
+      <p class="eyebrow">BUILD LOG</p>
+      <h1>My Activity</h1>
+      <p>Milestones and progress from my public projects, grounded in GitHub commits.</p>
+    </header>
+    {items.length > 0 ? <ol class="timeline">
+      {items.map(item => (
+        <li>
+          <div class="meta"><span>{item.repository}</span><time datetime={item.date}>{format.format(new Date(item.date))}</time></div>
+          <h2><a href={`/articles/${encodeURIComponent(item.slug)}`}>{item.title}</a></h2>
+          <p>{item.excerpt}</p>
+          <a class="read" href={`/articles/${encodeURIComponent(item.slug)}`}>Read update <span aria-hidden="true">&rarr;</span></a>
+        </li>
+      ))}
+    </ol> : <p class="empty">No published activity on this page.</p>}
+    {(page > 1 || hasNext) && <nav class="pagination" aria-label="Activity pages">
+      {page > 1 && <a href={page === 2 ? '/activity' : `/activity?page=${page-1}`}>&larr; Newer updates</a>}
+      <span>Page {page}</span>
+      {hasNext && <a href={`/activity?page=${page+1}`}>Older updates &rarr;</a>}
+    </nav>}
+  </main>
+  <Footer />
+</BaseLayout>
+<style>
+.activity-page { max-width: 54rem; padding-block: 2.5rem 4rem; }
+.back,.read,.pagination a { color:var(--color-accent); text-decoration:none; font-size:.85rem; }
+.back:hover,.read:hover,.pagination a:hover { text-decoration:underline; }
+.activity-header { margin:2rem 0; padding-bottom:1.4rem; border-bottom:1px solid var(--color-border); }
+.eyebrow { font-family:var(--font-mono); color:var(--color-accent); font-size:.76rem; letter-spacing:.1em; }
+h1 { font-family:var(--font-serif); font-size:clamp(2.5rem,5vw,3.6rem); font-weight:500; margin:.25rem 0; }
+.activity-header>p:last-child,.timeline p,.empty { color:var(--color-ink-secondary); line-height:1.65; }
+.timeline { list-style:none; padding:0 0 0 1.5rem; margin:0; border-left:1px solid var(--color-border); display:grid; gap:2rem; }
+.timeline li { position:relative; padding:0 0 1.2rem; border-bottom:1px solid var(--color-border); }
+.timeline li::before { content:''; position:absolute; left:-1.78rem; top:.45rem; width:.48rem; height:.48rem; border-radius:50%; background:var(--color-accent); }
+.meta { display:flex; gap:.5rem 1rem; flex-wrap:wrap; font-family:var(--font-mono); font-size:.76rem; color:var(--color-ink-secondary); }
+.meta span { color:var(--color-accent); }
+h2 { font-family:var(--font-serif); font-size:clamp(1.35rem,3vw,1.85rem); font-weight:500; line-height:1.3; margin:.4rem 0; }
+h2 a { color:var(--color-ink); text-decoration:none; }
+h2 a:hover { color:var(--color-accent); }
+.timeline p { margin:.5rem 0 .7rem; }
+.pagination { display:flex; flex-wrap:wrap; justify-content:space-between; gap:1rem; margin-top:2rem; color:var(--color-ink-secondary); }
+</style>
