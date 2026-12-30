@@ -1,13 +1,15 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
+import OrbyteMark from '../../components/OrbyteMark.astro';
 export const prerender = false;
 const session = Astro.locals.adminSession;
 if (!session) return Astro.redirect('/admin/login', 302);
+const expiry = new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',minute:'2-digit',day:'numeric',month:'short'}).format(new Date(session.expiresAt));
 ---
 <BaseLayout title="Content Studio | Orbyte" noindex={true}>
   <main id="main-content" class="container studio">
     <header class="studio-header">
-      <a class="brand" href="/">ORBYTE</a>
+      <a class="brand" href="/admin" aria-label="Orbyte Content Studio"><OrbyteMark size={23} animated={true}/> ORBYTE <span>Studio</span></a>
       <form method="post" action="/api/admin/auth/logout"><button type="submit">Sign out</button></form>
     </header>
     <p class="eyebrow">Private workspace</p>
@@ -18,19 +20,27 @@ if (!session) return Astro.redirect('/admin/login', 302);
       <article><h2>Automation</h2><p>Manage scheduled technology news and GitHub updates.</p><a href="/admin/automation">Manage automation &#8594;</a></article>
       <article><h2>Analytics</h2><p>Review publication performance.</p><span>Planned</span></article>
     </section>
-    <p class="session-status">Administrator session active.</p>
+    <p class="session-status"><span class="session-indicator" aria-hidden="true"></span> Administrator session active · Expires <time datetime={session.expiresAt}>{expiry} IST</time></p>
   </main>
 </BaseLayout>
 <style>
   .studio { padding-block: 2rem 4rem; }
   .studio-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--color-border); padding-bottom: 1rem; margin-bottom: 3rem; }
-  .brand { font-weight: 600; letter-spacing: .15em; text-decoration: none; }
+  .brand { display:inline-flex;align-items:center;gap:.6rem;font-family:var(--font-sans);font-weight:600;letter-spacing:.15em;text-decoration:none; }
+  .brand span{font-size:.8rem;font-weight:400;letter-spacing:0;color:var(--color-ink-secondary)}
   button { border: 1px solid var(--color-border); border-radius: .25rem; padding: .65rem 1rem; background: transparent; color: inherit; cursor: pointer; font: inherit; }
   .eyebrow, .session-status { color: var(--color-ink-secondary); font-size: .85rem; }
-  h1 { font-size: clamp(2.25rem, 6vw, 4rem); margin: .5rem 0; }
+  .session-status {display:flex;flex-wrap:wrap;align-items:center;gap:.4rem}.session-indicator{width:.45rem;height:.45rem;background:#39764e;border-radius:50%;flex-shrink:0}
+  .eyebrow {font-family:var(--font-mono);text-transform:uppercase;letter-spacing:.1em;color:var(--color-accent);font-size:.76rem}
+  h1 { font-family:var(--font-serif);font-weight:500;letter-spacing:-.03em;line-height:1.12;font-size:clamp(2.65rem,6vw,4.5rem);margin:.65rem 0 .85rem; }
   .studio-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 1rem; margin: 2rem 0; }
-  article { border: 1px solid var(--color-border); padding: 1.2rem; }
-  article h2 { font-size: 1.3rem; }
+  article {position:relative;border-top:2px solid var(--color-border-strong);border-inline:1px solid var(--color-border);border-bottom:1px solid var(--color-border);background:var(--color-surface);padding:1.5rem;transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease;animation:studio-appear .5s ease both;}
+  article:nth-child(2){animation-delay:.07s}article:nth-child(3){animation-delay:.14s}
+  article:has(a):hover,article:focus-within{transform:translateY(-3px);border-top-color:var(--color-accent);box-shadow:0 5px 18px #1414130c}
+  article h2 {font-family:var(--font-serif);font-weight:500;letter-spacing:-.015em;font-size:1.65rem}
   article p { margin-block: .75rem; }
-  article span { font-size: .8rem; color: var(--color-ink-secondary); }
+  article span { font-family:var(--font-mono);font-size:.76rem;color:var(--color-ink-secondary); }
+  article a{font-weight:550;color:var(--color-accent);text-decoration:none;text-underline-offset:.23em}article a:hover{text-decoration:underline}
+  @keyframes studio-appear{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+  @media(prefers-reduced-motion:reduce){article{animation:none;transition:none}article:has(a):hover,article:focus-within{transform:none}}
 </style>

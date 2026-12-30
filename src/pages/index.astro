@@ -7,9 +7,12 @@ import FeaturedArticle from '../components/FeaturedArticle.astro';
 import ArticleGrid from '../components/ArticleGrid.astro';
 import Footer from '../components/Footer.astro';
 import { getPublishedHomepageArticles } from '../lib/articles-repo';
+import { getD1Database } from '../lib/db';
+import { getPublicActivity } from '../lib/public-activity';
 import { SITE } from '../data/site';
 
-const { featured, latest } = await getPublishedHomepageArticles();
+const database = getD1Database();
+const [{ featured, latest }, activity] = await Promise.all([getPublishedHomepageArticles(database), getPublicActivity(database)]);
 const hasPublishedArticles = Boolean(featured) || latest.length > 0;
 ---
 
@@ -26,7 +29,7 @@ const hasPublishedArticles = Boolean(featured) || latest.length > 0;
       </div>
 
       <div class="home-layout__sidebar">
-        <Sidebar />
+        <Sidebar activity={activity} />
       </div>
 
       <div class="home-layout__feed">

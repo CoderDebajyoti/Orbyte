@@ -234,7 +234,7 @@ export async function getPublishedHomepageArticles(
       .prepare(
         `SELECT ${ARTICLE_SELECT_COLUMNS}
          FROM articles
-         WHERE status = 'published'
+         WHERE status = 'published' AND article_kind = 'news'
          ORDER BY featured DESC, published_at DESC
          LIMIT 1`
       )
@@ -248,7 +248,7 @@ export async function getPublishedHomepageArticles(
       .prepare(
         `SELECT ${ARTICLE_SELECT_COLUMNS}
          FROM articles
-         WHERE status = 'published' AND id != ?
+         WHERE status = 'published' AND article_kind = 'news' AND id != ?
          ORDER BY published_at DESC
          LIMIT 6`
       )

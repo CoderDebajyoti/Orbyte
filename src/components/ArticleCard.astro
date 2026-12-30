@@ -1,6 +1,7 @@
 ---
 import {
   calculateReadingTime,
+  hasArticleCover,
   getArticleUrl,
   type Article,
 } from '../data/articles';
@@ -16,7 +17,7 @@ const readingTime = calculateReadingTime(article);
 ---
 
 <article class="article-card">
-  <a href={articleUrl} class="article-card__media" tabindex="-1" aria-hidden="true">
+  {hasArticleCover(article) && (<a href={articleUrl} class="article-card__media" tabindex="-1" aria-hidden="true">
     <img
       src={article.coverImage}
       alt={article.coverAlt}
@@ -24,8 +25,10 @@ const readingTime = calculateReadingTime(article);
       height="360"
       loading="lazy"
       decoding="async"
+        referrerpolicy="no-referrer"
     />
-  </a>
+  </a>)}
+    {hasArticleCover(article) && (article.imageAttribution || article.imageSourceType === "ai-generated") && <p class="cover-credit">{article.imageSourceType === "ai-generated" ? "AI-generated image. " : ""}{article.imageAttribution}</p>}
 
   <div class="article-card__body">
     <div class="article-card__eyebrow">
@@ -66,6 +69,7 @@ const readingTime = calculateReadingTime(article);
 </article>
 
 <style>
+  .cover-credit { font-size: .72rem; color: var(--color-ink-secondary); margin: .25rem .5rem; }
   .article-card {
     display: flex;
     flex-direction: column;

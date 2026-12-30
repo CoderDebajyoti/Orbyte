@@ -3,6 +3,8 @@ import {test} from 'node:test';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {clockKeys, getAutomationMode, setAutomationMode, reserveAutomation, completeAutomation, failAutomation, normalizeSource, DAILY_NEURONS} from '../src/lib/admin/automation.ts';
+import {getPublicActivity} from '../src/lib/public-activity.ts';
+import {hasArticleCover} from '../src/data/articles.ts';
 import {handleAutomation} from '../src/lib/admin/automation-http.ts';
 function database(){
   const sqlite=new DatabaseSync(':memory:');
@@ -114,4 +116,43 @@ test('reject untrusted/stale candidates and publish dates are scoped to both IST
     assert.equal(first.status,'reserved');
     assert.equal((await reserveAutomation(db,[source()],midnight)).status,'already_attempted');
   }finally{sqlite.close();}
+});
+
+
+test('My Activity only shows published, verified personal GitHub updates', async()=>{
+  const {db,sqlite}=database();
+  try {
+    await setAutomationMode(db,'draft');
+    const run=await reserveAutomation(db,[commit()],now);
+    assert.equal(run.status,'reserved');
+    const draft=await completeAutomation(db,run.id,valid,now);
+    assert.deepEqual(await getPublicActivity(db),[]);
+    sqlite.prepare("UPDATE articles SET status='published',published_at=? WHERE id=?").run(now.toISOString(),draft.articleId);
+    const updates=await getPublicActivity(db);
+    assert.equal(updates.length,1);
+    assert.equal(updates[0].repository,'Orbyte');
+    assert.equal(updates[0].date,'2026-12-29T07:00:00.000Z');
+    assert.equal(updates[0].title,valid.title);
+    sqlite.prepare("UPDATE articles SET status='archived' WHERE id=?").run(draft.articleId);
+    assert.deepEqual(await getPublicActivity(db),[]);
+  } finally {sqlite.close();}
+});
+
+test('automation allows attributed first-party photo only, otherwise no cover',async()=>{
+  const {db,sqlite}=database();
+  try{
+    await setAutomationMode(db,'draft');
+    const run=await reserveAutomation(db,[source({
+      url:'https://www.pib.gov.in/PressReleseDetailm.aspx?PRID=123',
+      photo:{url:'https://static.pib.gov.in/WriteReadData/userfiles/image/photo.jpg',alt:'Officials at the technology launch'}
+    })],now);
+    const draft=await completeAutomation(db,run.id,valid,now);
+    const record=sqlite.prepare('SELECT cover_image,image_source_type,image_attribution FROM articles WHERE id=?').get(draft.articleId);
+    assert.equal(record.cover_image,'https://static.pib.gov.in/WriteReadData/userfiles/image/photo.jpg');
+    assert.equal(record.image_source_type,'official');
+    assert.match(record.image_attribution,/Press Information Bureau/);
+    assert.equal(hasArticleCover({coverImage:record.cover_image,imageSourceType:record.image_source_type}),true);
+    assert.equal(hasArticleCover({coverImage:'none'}),false);
+    assert.equal(hasArticleCover({coverImage:'/images/articles/ai-edge.svg',imageSourceType:'editorial-illustration'}),false);
+  } finally {sqlite.close();}
 });

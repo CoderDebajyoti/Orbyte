@@ -7,7 +7,8 @@ export const MAX_AI_CALLS = 2;
 export const MODEL = '@cf/google/gemma-4-26b-a4b-it';
 export type AutomationMode = 'off'|'draft'|'publish';
 type Kind = 'news'|'github-update';
-type Candidate = { kind:Kind; title:string; publisher:string; url:string; publishedAt:string; region:'India'|'Global'; categorySlug:string; evidence:string };
+type OfficialCover = { url:string; alt:string };
+type Candidate = { photo?:OfficialCover; kind:Kind; title:string; publisher:string; url:string; publishedAt:string; region:'India'|'Global'; categorySlug:string; evidence:string };
 type Run = {
   id:string; day_ist:string; day_utc:string; week_ist:string; kind:Kind; mode:'draft'|'publish';
   status:string; source_url:string; title_key:string; candidate_json:string; reserved_neurons:number;
@@ -56,6 +57,17 @@ function similar(a:string,b:string){
   const intersection=[...aa].filter(s=>bb.has(s)).length;
   return aa.size>=5&&bb.size>=5&&intersection/Math.max(aa.size,bb.size)>=.85;
 }
+function pibCover(value:unknown):OfficialCover|undefined {
+  if (!isObject(value)||typeof value.url!=='string'||typeof value.alt!=='string')return undefined;
+  try {
+    const u=new URL(value.url);
+    const alt=clean(value.alt);
+    if (u.protocol!=='https:'||!['static.pib.gov.in','www.pib.gov.in','pib.gov.in'].includes(u.hostname)||u.username||u.password||u.port||u.search||u.hash||
+        !/^\/WriteReadData\/.*\.(?:jpe?g|png|webp)$/i.test(u.pathname)||u.href.length>2048||
+        alt.length<15||alt.length>180||/https?:\/\/|third.party|copyright|stock photo|illustration|logo/i.test(alt))return undefined;
+    return {url:u.href,alt};
+  } catch {return undefined;}
+}
 function candidate(value:unknown,now:Date):Candidate{
   if(!isObject(value))return fail('invalid_candidate');
   const kind=value.kind;
@@ -68,7 +80,7 @@ function candidate(value:unknown,now:Date):Candidate{
   if(!TECHNOLOGY_CATEGORIES.some(c=>c.slug===categorySlug))return fail('invalid_category');
   const host=new URL(url).hostname;
   const region=kind==='github-update'||host.endsWith('pib.gov.in')?'India':'Global';
-  return {kind,title,url,publisher:kind==='github-update'?'GitHub':HOSTS[host],publishedAt:dt.toISOString(),region,categorySlug,evidence:clean(text(value.evidence,4500,160))};
+  return {photo:host.endsWith('pib.gov.in')&&kind==='news'?pibCover(value.photo):undefined,kind,title,url,publisher:kind==='github-update'?'GitHub':HOSTS[host],publishedAt:dt.toISOString(),region,categorySlug,evidence:clean(text(value.evidence,4500,160))};
 }
 export async function getAutomationMode(db:D1Database):Promise<AutomationMode>{
   const row=await db.prepare('SELECT mode FROM automation_settings WHERE id=1').first<{mode:AutomationMode}>();
@@ -109,7 +121,6 @@ export async function reserveAutomation(db:D1Database,raw:unknown,now=new Date()
   }
   return {status:'no_fresh_source',mode} as const;
 }
-const COVER:Record<string,string>={'ai-machine-learning':'/images/articles/ai-edge.svg','robotics-drones':'/images/articles/robotics-drone.svg','cybersecurity':'/images/articles/cybersecurity-grid.svg','software-engineering':'/images/articles/software-pipeline.svg','cloud-devops':'/images/articles/cloud-topology.svg','space-research':'/images/articles/space-orbit.svg'};
 export function validatedArticle(raw:unknown,c:Candidate,day:string):ArticleForm{
   if(!isObject(raw)||raw.verified!==true||!Array.isArray(raw.paragraphs)||raw.paragraphs.length<2||raw.paragraphs.length>5)return fail('verification_failed');
   const title=text(raw.title,160,12),excerpt=text(raw.summary,500,35);
@@ -125,7 +136,7 @@ export function validatedArticle(raw:unknown,c:Candidate,day:string):ArticleForm
   }
   if(c.publisher==='arXiv (preprint)'&&!/preprint/i.test(title+' '+excerpt+' '+Object.values(sections).join(' ')))return fail('verification_failed');
   const slugPart=title.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,80).replace(/-+$/,'')||'dispatch';
-  return {...emptyForm(),title,slug:'daily-'+day+'-'+slugPart,excerpt,kind:c.kind,categorySlug:c.categorySlug,region:c.region,coverImage:COVER[c.categorySlug]??'/images/articles/featured-compute.svg',coverAlt:'Editorial illustration for '+c.categorySlug,aiAssisted:true,sections,sources:[{title:c.title,publisher:c.publisher,url:c.url}]};
+  return {...emptyForm(),title,slug:'daily-'+day+'-'+slugPart,excerpt,kind:c.kind,categorySlug:c.categorySlug,region:c.region,coverImage:c.photo?.url??'none',coverAlt:c.photo?.alt??'No cover image',imageType:c.photo?'official':'',imageAttribution:c.photo?'Image: Press Information Bureau (original release)':'',aiAssisted:true,sections,sources:[{title:c.title,publisher:c.publisher,url:c.url}]};
 }
 export async function completeAutomation(db:D1Database,id:string,raw:unknown,now=new Date()){
   const run=await db.prepare('SELECT * FROM automation_runs WHERE id=?').bind(id).first<Run>();
@@ -144,7 +155,7 @@ export async function completeAutomation(db:D1Database,id:string,raw:unknown,now
     "UPDATE automation_runs SET status=CASE WHEN status='reserved' AND (SELECT mode FROM automation_settings WHERE id=1)=? "+
     "AND NOT EXISTS (SELECT 1 FROM article_sources WHERE url=? AND article_id<>?) THEN ? ELSE 'invalid' END, article_id=?,finished_at=?,error_code=NULL WHERE id=?"
   ).bind(mode,c.url,save.articleId,status,save.articleId,now.toISOString(),id);
-  const sourceDate=db.prepare('UPDATE article_sources SET published_at=? WHERE article_id=? AND url=?').bind(c.publishedAt,save.articleId,c.url);
+  const sourceDate=db.prepare('UPDATE article_sources SET published_at=?, verified=1 WHERE article_id=? AND url=?').bind(c.publishedAt,save.articleId,c.url);
   const results=await db.batch([...save.statements,sourceDate,guard]);
   if(results.some(r=>!r.success)||Number(results.at(-1)?.meta?.changes)!==1)return fail('publication_failed',409);
   return {status,articleId:save.articleId,slug:form.slug,title:form.title};

@@ -7,7 +7,7 @@ import {
 } from './crypto.ts';
 
 export const SESSION_DOMAIN = 'orbyte-session-v1';
-export const SESSION_TTL_SECONDS = 60 * 60 * 12; // 12 hours
+export const SESSION_TTL_SECONDS = 60 * 60; // 1 hour
 export const SESSION_COOKIE_PATH = '/';
 
 const RAW_SESSION_TOKEN_RE = /^[A-Za-z0-9_-]{43,128}$/;
@@ -159,21 +159,22 @@ export async function createAdminSession(options: {
 
   const rawToken = randomBytesBase64Url(32);
   const tokenHash = await hashSessionToken(rawToken, sessionSecret);
-  const expiresAt = new Date(nowMs + ttlSeconds * 1000).toISOString();
+  const sessionTtl = Math.min(ttlSeconds, SESSION_TTL_SECONDS);
+  const expiresAt = new Date(nowMs + sessionTtl * 1000).toISOString();
   const cleanUserAgent = sanitizeUserAgent(userAgent);
 
   await db
     .prepare(
-      `INSERT INTO admin_sessions (id, admin_id, expires_at, user_agent)
-       VALUES (?, ?, ?, ?)`
+      `INSERT INTO admin_sessions (id, admin_id, expires_at, user_agent, created_at)
+       VALUES (?, ?, ?, ?, ?)`
     )
-    .bind(tokenHash, validatedAdminId, expiresAt, cleanUserAgent)
+    .bind(tokenHash, validatedAdminId, expiresAt, cleanUserAgent, new Date(nowMs).toISOString())
     .run();
 
   return {
     rawToken,
     expiresAt,
-    setCookieHeader: buildSetSessionCookie(rawToken, isSecureOrigin, ttlSeconds),
+    setCookieHeader: buildSetSessionCookie(rawToken, isSecureOrigin, sessionTtl),
   };
 }
 
@@ -244,8 +245,9 @@ export async function validateAdminSession(options: {
     };
   }
 
-  const expiresAtMs = Date.parse(row.expires_at);
-  if (!Number.isFinite(expiresAtMs) || expiresAtMs <= nowMs) {
+  const createdAtMs = Date.parse(row.created_at);
+  const expiresAtMs = Math.min(Date.parse(row.expires_at), createdAtMs + SESSION_TTL_SECONDS * 1000);
+  if (!Number.isFinite(createdAtMs) || createdAtMs > nowMs || !Number.isFinite(expiresAtMs) || expiresAtMs <= nowMs) {
     return {
       authenticated: false,
       reason: 'not_found_or_expired',
@@ -268,7 +270,7 @@ export async function validateAdminSession(options: {
     authenticated: true,
     session: {
       adminId: row.admin_id,
-      expiresAt: row.expires_at,
+      expiresAt: new Date(expiresAtMs).toISOString(),
       createdAt: row.created_at,
     },
   };

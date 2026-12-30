@@ -5,7 +5,7 @@ export const PAGE_SIZE = 25;
 export const MAX_SOURCES = 12;
 export const MAX_FORM_BYTES = 180_000;
 export const COVER_OPTIONS = [
-  '/images/articles/featured-compute.svg', '/images/articles/ai-edge.svg',
+  'none', '/images/articles/featured-compute.svg', '/images/articles/ai-edge.svg',
   '/images/articles/robotics-drone.svg', '/images/articles/cybersecurity-grid.svg',
   '/images/articles/software-pipeline.svg', '/images/articles/cloud-topology.svg',
   '/images/articles/space-orbit.svg',
@@ -43,8 +43,8 @@ const COLUMNS = 'id, slug, title, subtitle, excerpt, category_slug, category_nam
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const emptyForm = (): ArticleForm => ({
   title:'', slug:'', subtitle:'', excerpt:'', categorySlug:TECHNOLOGY_CATEGORIES[0].slug,
-  region:'India', kind:'news', coverImage:COVER_OPTIONS[0], coverAlt:'Illustrative technology graphic',
-  imageType:'editorial-illustration', imageAttribution:'', aiAssisted:true, featured:false,
+  region:'India', kind:'news', coverImage:COVER_OPTIONS[0], coverAlt:'No cover image',
+  imageType:'', imageAttribution:'', aiAssisted:true, featured:false,
   sections:Object.fromEntries(ARTICLE_SECTION_ORDER.map(s=>[s.key,''])), sources:[],
 });
 
@@ -117,7 +117,7 @@ function validate(form:ArticleForm,intent:SaveIntent,existing?:AdminArticle) {
   if(form.region!=='India'&&form.region!=='Global')throw new ArticleValidationError('Choose India or Global.');
   if(form.kind!=='news'&&form.kind!=='github-update')throw new ArticleValidationError('Choose a valid article type.');
   const cover=limit(form.coverImage,'Cover image',2048,true);
-  if(!COVER_OPTIONS.includes(cover)&&!httpUrl(cover,true))throw new ArticleValidationError('Choose a local editorial image or a valid HTTPS image URL.');
+  if(!COVER_OPTIONS.includes(cover)&&!httpUrl(cover,true))throw new ArticleValidationError('Choose none or a valid HTTPS image URL.');
   const imageType=form.imageType||null;
   if(imageType&&!IMAGE_TYPES.includes(imageType as ImageSourceType))throw new ArticleValidationError('Choose a valid image source type.');
   const sections:ArticleSections={};

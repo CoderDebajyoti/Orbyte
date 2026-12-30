@@ -10,7 +10,7 @@ export interface CategoryItem {
   href: string;
 }
 
-export type SocialPlatform = 'github' | 'linkedin' | 'x';
+export type SocialPlatform = 'github' | 'linkedin' | 'x' | 'instagram';
 
 export interface SocialProfile {
   platform: SocialPlatform;
@@ -27,6 +27,7 @@ export const SITE = {
   name: 'Orbyte',
   wordmark: 'ORBYTE',
   author: 'Debajyoti Das',
+  authorRole: 'Independent Publisher',
   tagline: 'Explore what moves the future.',
   heroSupport: 'Technology, intelligence, and innovation — explored.',
   sidebarHeading: 'About Orbyte',
@@ -89,17 +90,22 @@ export const SOCIAL_LINKS: SocialProfile[] = [
   {
     platform: 'github',
     label: 'GitHub',
-    url: '',
+    url: 'https://github.com/CoderDebajyoti',
   },
   {
     platform: 'linkedin',
     label: 'LinkedIn',
-    url: '',
+    url: 'https://www.linkedin.com/in/debajyoti-das-76a9aa284/',
   },
   {
     platform: 'x',
     label: 'X',
-    url: '',
+    url: 'https://x.com/db0zoti/',
+  },
+  {
+    platform: 'instagram',
+    label: 'Instagram',
+    url: 'https://www.instagram.com/dbo.zoti/',
   },
 ];
 

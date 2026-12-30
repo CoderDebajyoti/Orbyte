@@ -771,6 +771,15 @@ test('session: hashed storage, malformed tokens, boundary expiry, admin ID check
       assert.equal(exactExpiry.reason, 'not_found_or_expired');
     }
 
+    // Older sessions must also obey the new one-hour absolute ceiling.
+    assert.equal(sessionMod.SESSION_TTL_SECONDS, 3600);
+    sqlite.prepare('UPDATE admin_sessions SET expires_at=? WHERE id=?').run(new Date(nowMs + 12*3600000).toISOString(), rows[0].id);
+    const legacyValid = await sessionMod.validateAdminSession({db,cookieHeader:cookieA,sessionSecret:TEST_SESSION_SECRET,expectedAdminId:'987654321',isSecureOrigin:true,nowMs:nowMs+3599999});
+    assert.equal(legacyValid.authenticated,true);
+    assert.equal(legacyValid.session.expiresAt,new Date(nowMs+3600000).toISOString());
+    const legacyExpired = await sessionMod.validateAdminSession({db,cookieHeader:cookieA,sessionSecret:TEST_SESSION_SECRET,expectedAdminId:'987654321',isSecureOrigin:true,nowMs:nowMs+3600000});
+    assert.equal(legacyExpired.authenticated,false);
+    sqlite.prepare('UPDATE admin_sessions SET expires_at=? WHERE id=?').run(sessionA.expiresAt,rows[0].id);
     // Multiple-session isolation: revoking Session B leaves Session A valid
     const revokedB = await sessionMod.revokeAdminSession({
       db,

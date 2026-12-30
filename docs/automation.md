@@ -48,3 +48,7 @@ Sign in at `http://localhost:4321/admin` and open **Manage automation**. Review 
 - [Resend free quotas](https://resend.com/docs/knowledge-base/account-quotas-and-limits) and [sender-domain note](https://resend.com/docs/guides/neon-integration)
 
 No free plan is guaranteed indefinitely. Recheck provider pricing and available model before activation and periodically thereafter.
+
+## Covers and My Activity
+
+Automated posts use source photographs only when the original PIB release embeds a descriptive, first-party raster image and the download passes validation. PIB's [copyright policy](https://www.pib.gov.in/content/102_2_Copyright-Policy.aspx?lang=1&reg=48) excludes third-party material; releases carrying third-party or image credit signals are conservatively skipped for photography. All other articles default to no cover, rather than a stock illustration. Admin editors can supply a permitted HTTPS image with accurate alt text, source type and attribution. No separate image-generation service or paid quota is used. The homepage's My Activity section displays verified, published GitHub updates from the author separately from technology news; unpublished drafts, archived updates and demonstration posts never appear there.

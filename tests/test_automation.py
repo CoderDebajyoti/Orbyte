@@ -32,6 +32,14 @@ class AutomationTests(unittest.TestCase):
         self.assertEqual(item["publisher"],"Press Information Bureau")
         self.assertEqual(item["publishedAt"],"2026-12-29T06:30:00+00:00")
         self.assertIsNone(daily.pib_article(article.replace("29 DEC","01 DEC"),title,url,category,NOW))
+    def test_pib_photo_is_from_original_release_and_rejects_uncredited_assets(self):
+        link="https://www.pib.gov.in/PressReleseDetailm.aspx?PRID=123"
+        approved='<img src="https://static.pib.gov.in/WriteReadData/userfiles/image/photo.jpg" alt="Officials at the technology launch">'
+        self.assertEqual(daily.pib_photo(approved,link)["alt"],"Officials at the technology launch")
+        self.assertIsNone(daily.pib_photo(approved.replace("static.pib.gov.in","example.com"),link))
+        self.assertIsNone(daily.pib_photo(approved+'<p>Photo credit: Reuters</p>',link))
+        self.assertIsNone(daily.pib_photo(approved.replace("photo.jpg","logo.svg"),link))
+        self.assertIsNone(daily.pib_photo(approved.replace("Officials at the technology launch",""),link))
     def test_budget_before_calls(self):
         b=daily.Budget()
         with self.assertRaisesRegex(daily.PipelineError,"quota"):

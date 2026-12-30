@@ -458,3 +458,7 @@ export function getRelatedArticles(
 
   return [...sameCategory, ...otherCategories].slice(0, limit);
 }
+
+export function hasArticleCover(article: Article): boolean {
+  return Boolean(article.coverImage && article.coverImage !== "none" && article.imageSourceType !== "editorial-illustration" && !article.coverImage.startsWith("/images/articles/"));
+}
