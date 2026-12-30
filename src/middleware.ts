@@ -8,5 +8,5 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const decision = await checkAdminAccess(context.request, route, readAdminRuntime());
   if ('response' in decision) return decision.response;
   context.locals.adminSession = decision.session;
-  return withAdminHeaders(await next());
+  return withAdminHeaders(await next(), route === 'page' && Boolean(decision.session));
 });

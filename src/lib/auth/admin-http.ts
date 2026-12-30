@@ -49,10 +49,18 @@ export function adminHeaders(initial?: HeadersInit): Headers {
   return headers;
 }
 
-export function withAdminHeaders(response: Response): Response {
+export function withAdminHeaders(response: Response, authenticatedDocument = false): Response {
+  const headers = adminHeaders(response.headers);
+  // A no-referrer document makes browser form POSTs send Origin: null.
+  // Permit same-origin referrers only on authenticated HTML documents.
+  // OAuth callbacks, redirects, and APIs retain no-referrer.
+  if (authenticatedDocument && response.ok &&
+      headers.get('content-type')?.toLowerCase().includes('text/html')) {
+    headers.set('Referrer-Policy', 'same-origin');
+  }
   return new Response(response.body, {
     status: response.status, statusText: response.statusText,
-    headers: adminHeaders(response.headers),
+    headers,
   });
 }
 

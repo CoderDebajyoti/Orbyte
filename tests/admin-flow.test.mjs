@@ -187,3 +187,21 @@ test('logout rejects GET and cross-origin attempts, revokes only the selected se
     assert.equal(result.session.adminId, '123');
   } finally { sqlite.close(); }
 });
+
+test('authenticated HTML permits same-origin form submissions without relaxing CSRF validation or callback privacy', async () => {
+  const html = new Response('<html></html>', {headers: {'Content-Type': 'text/html; charset=utf-8'}});
+  assert.equal(http.withAdminHeaders(html, true).headers.get('referrer-policy'), 'same-origin');
+  assert.equal(http.withAdminHeaders(new Response(null, {status: 303}), true).headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(http.withAdminHeaders(new Response('api'), false).headers.get('referrer-policy'), 'no-referrer');
+  const {db, sqlite} = database();
+  try {
+    const active = await session.createAdminSession({db, adminId:'123', sessionSecret:config.sessionSecret, isSecureOrigin:true});
+    const cookie = cookiePart(active.setCookieHeader);
+    const denied = await http.logoutAdmin(request('/api/admin/auth/logout', {method:'POST', headers:{origin:'null',cookie}}), deps(db));
+    assert.equal(denied.status, 403);
+    assert.equal(count(sqlite), 1);
+    const approved = await http.logoutAdmin(request('/api/admin/auth/logout', {method:'POST', headers:{origin,cookie}}), deps(db));
+    assert.equal(approved.status, 303);
+    assert.equal(count(sqlite), 0);
+  } finally { sqlite.close(); }
+});
