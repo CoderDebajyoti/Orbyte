@@ -90,6 +90,8 @@ export default defineConfig((ctx) => {
   return {
     worker: {
       name: 'orbyte',
+      workersDev: true,
+      previewUrls: false,
       compatibilityDate: '2026-12-17',
       compatibilityFlags: ['nodejs_compat'],
       env: {
