@@ -157,7 +157,7 @@ export async function getAdminArticle(db:D1Database,id:string):Promise<AdminArti
   const sources=await db.prepare('SELECT id,title,publisher,url,published_at,display_date,verified,sort_order FROM article_sources WHERE article_id=? ORDER BY sort_order,id').bind(id).all<SourceRow>();
   return {row,sources:sources.results??[]};
 }
-export async function saveAdminArticle(db:D1Database,form:ArticleForm,intent:SaveIntent,id?:string):Promise<string> {
+export async function prepareAdminArticleSave(db:D1Database,form:ArticleForm,intent:SaveIntent,id?:string) {
   const existing=id?await getAdminArticle(db,id):null;
   if(id&&!existing)throw new ArticleValidationError('Article not found.',404);
   if(existing && existing.sources.length>MAX_SOURCES)throw new ArticleValidationError('This article has more sources than the editor supports. No changes were made.');
@@ -179,6 +179,10 @@ export async function saveAdminArticle(db:D1Database,form:ArticleForm,intent:Sav
     statements.push(db.prepare('INSERT INTO article_sources (id,article_id,title,publisher,url,published_at,display_date,verified,sort_order) VALUES (?,?,?,?,?,?,?,?,?)')
       .bind(previous?.id??crypto.randomUUID(),articleId,s.title,s.publisher,s.url,previous?.published_at??null,previous?.display_date??null,previous?.verified??0,i));
   }
+  return {articleId,statements};
+}
+export async function saveAdminArticle(db:D1Database,form:ArticleForm,intent:SaveIntent,id?:string):Promise<string> {
+  const {articleId,statements}=await prepareAdminArticleSave(db,form,intent,id);
   try{const results=await db.batch(statements);if(results.some(r=>!r.success))throw new Error('Article transaction failed.');}
   catch(error){if(error instanceof Error && /UNIQUE constraint failed: articles.slug/i.test(error.message))throw new ArticleValidationError('That article slug already exists.',409);throw error;}
   return articleId;

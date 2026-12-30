@@ -1,0 +1,50 @@
+# Orbyte free daily editorial automation
+
+## Status and safety gates
+
+This is a local implementation prepared for review, **not an activated scheduler or deployment**. The database starts in **Paused** mode. The GitHub Actions job cannot run unless the repository is public and both opt-in variables are explicitly `true`. The producer uses a separate high-entropy automation secret, not an administrator session or either GitHub OAuth credential.
+
+- One automated article attempt per IST calendar day **and** per UTC quota day, even if the workflow is manually rerun or two jobs race. A failed attempt is not retried that day.
+- The workflow checks the dashboard mode and daily lock **before** fetching sources or calling AI. It checks again before reserving the run. D1 records the reservation, source, status and result. The save and completion update are atomic.
+- A deterministically varied hour (approximately 11:47 AM–7:47 PM IST) is selected each day. The hourly GitHub Actions trigger permits a late run within that window but never a second attempt. Tuesday and Friday prefer meaningful public commit updates from CoderDebajyoti; otherwise the slot is tech news. Up to two commit updates per week, never fabricate one merely to fill a quota.
+- Source priority: Indian government technology releases first; official RSS sources from GitHub, Cloudflare, Hugging Face, Microsoft and NASA; arXiv research preprints are labeled explicitly and used as a last resort. Only public, allowlisted HTTPS source links and recent first-party evidence are admitted. Never-published or archived material is not reused as automatic content without the deduplication check. No source / no supported claim / duplicate / quota error = skip.
+- Model is fixed to Cloudflare Workers AI `@cf/google/gemma-4-26b-a4b-it`. The first request writes a strictly evidence-grounded article and the second independently checks all claims against the supplied evidence. Both have bounded UTF-8 input and output; no tool calls or paid fallback. Exact supporting snippets are required but not displayed publicly. AI-assisted disclaimer and original source references are mandatory. This is an automated factual screening process, not a guarantee of truth. Start in Draft only and manually review multiple real examples before auto-publish.
+- Orbyte reserves at most 1,000 neurons/day, roughly 10% of the current 10,000-neuron Free allocation. An upper-bound estimate (rounded upward and doubled for safety) is checked before each of at most two calls, with usage checked after each response. The provider's own free allocation is shared account-wide; other apps may consume it. Keep the Cloudflare account on Workers Free, do not upgrade/enable prepaid credits, and stop on 403/429 or quota errors. No AI service is called during tests.
+- Email: if the optional free Resend sending credentials are configured, a single alert is attempted five minutes after a confirmed public publish; no email is sent for drafts or failures. Delivery can fail independently of publication. No secrets or personal email are stored in this repository.
+- Manual sharing remains separate; no automatic post to X or LinkedIn.
+
+## Local checks
+
+```powershell
+npm run db:migrate:local
+node --test tests/*.test.mjs
+python -B -m unittest discover -s tests -p test_automation.py -v
+npm run cf:types
+npx --no-install tsc --noEmit
+npm run build
+npm run dev -- --background
+```
+
+Sign in at `http://localhost:4321/admin` and open **Manage automation**. Review the limits and run history. No Cloudflare AI account, secret or deployed service is needed to run the tests; no public posting occurs. Localhost is deliberately rejected by the live scheduled producer. Apply migration 0003 locally only; do not seed or reset existing articles.
+
+## Deployment and supervised activation (not yet performed)
+
+1. Deploy Orbyte to Cloudflare Workers **Free** with the real HTTPS origin, configure a production D1 database, apply migrations 0001–0003 to that database, and configure a separate production GitHub OAuth App. Confirm public article URLs, secure admin login/logout and live link previews.
+2. Generate a separate random 32-byte Base64URL secret locally. Set the same value as Cloudflare Worker's secret `AUTOMATION_SECRET` and the GitHub repository Actions secret `ORBYTE_AUTOMATION_SECRET`. Do not paste it into chat, commit it, or reuse OAuth/session secrets. Configure the Cloudflare Worker with the normal D1 and app bindings; the automated API is fail-closed without its own secret.
+3. On Workers Free, create an account-scoped **Workers AI** API token according to the [Workers AI REST guide](https://developers.cloudflare.com/workers-ai/get-started/rest-api/), with no unrelated permissions. In repository Settings → Secrets and variables → Actions, add:
+   - **Secrets:** `CF_AI_TOKEN`, `ORBYTE_AUTOMATION_SECRET`.
+   - **Variables:** `CF_AI_ACCOUNT_ID` (account ID), `ORBYTE_PUBLIC_ORIGIN` (the deployed HTTPS origin). Set `ORBYTE_AI_FREE_ONLY=true` only after confirming Workers Free with no paid AI credits. Leave `ORBYTE_AUTOMATION_ENABLED` unset until ready to test.
+   - Optional email-only secrets: `RESEND_API_KEY` (sending access, Free plan), `ORBYTE_EMAIL_FROM`, `ORBYTE_EMAIL_TO` (your own address). Resend's `onboarding@resend.dev` sender works only for the Resend account email; otherwise verify a sender domain. No paid plan is required for a single email per day, subject to provider terms and quotas. Configure this independently; no email secret is required for content generation.
+4. Open the deployed dashboard, select **Draft only**, and save. Explicitly set `ORBYTE_AUTOMATION_ENABLED=true`. Manually dispatch the workflow once, inspect the run and the new private draft, compare all facts to the actual source, verify quota usage in Workers AI, and confirm the daily lock on a rerun. Check the next scheduled run. Do not publish a draft solely to prove the workflow works.
+5. When satisfied and only with your approval, select **Auto-publish**. To pause immediately, set **Paused** in the dashboard and/or remove the workflow enable variable. No scheduled job should consume AI after pause; an already-in-flight AI request may finish, but it cannot publish when paused.
+6. After a real successful publish, confirm the email alert if configured and the public article link. No push, deployment, paid resource, or live credential setup was performed during local implementation.
+
+## Current free-tier references
+
+- [Cloudflare Workers AI pricing and daily quota](https://developers.cloudflare.com/workers-ai/platform/pricing/) and [Gemma model reference](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/)
+- [Cloudflare D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/)
+- [GitHub Actions standard runner billing](https://docs.github.com/en/actions/concepts/billing-and-usage) and [schedule behavior](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule). Public standard runners are free, but schedules may be delayed/dropped and inactive public repositories' schedules can be disabled after 60 days.
+- [PIB official RSS](https://www.pib.gov.in/ViewRss.aspx?lang=1&reg=1) and [PIB current press releases](https://www.pib.gov.in/AllReleasem.aspx?lang=1&reg=1)
+- [Resend free quotas](https://resend.com/docs/knowledge-base/account-quotas-and-limits) and [sender-domain note](https://resend.com/docs/guides/neon-integration)
+
+No free plan is guaranteed indefinitely. Recheck provider pricing and available model before activation and periodically thereafter.

@@ -1,0 +1,157 @@
+import { TECHNOLOGY_CATEGORIES } from '../../data/site.ts';
+import { ARTICLE_SECTION_ORDER } from '../../data/articles.ts';
+import { emptyForm, prepareAdminArticleSave, type ArticleForm } from './articles.ts';
+
+export const DAILY_NEURONS = 1000;
+export const MAX_AI_CALLS = 2;
+export const MODEL = '@cf/google/gemma-4-26b-a4b-it';
+export type AutomationMode = 'off'|'draft'|'publish';
+type Kind = 'news'|'github-update';
+type Candidate = { kind:Kind; title:string; publisher:string; url:string; publishedAt:string; region:'India'|'Global'; categorySlug:string; evidence:string };
+type Run = {
+  id:string; day_ist:string; day_utc:string; week_ist:string; kind:Kind; mode:'draft'|'publish';
+  status:string; source_url:string; title_key:string; candidate_json:string; reserved_neurons:number;
+  article_id:string|null; error_code:string|null; started_at:string; finished_at:string|null;
+};
+export class AutomationError extends Error {
+  readonly code:string; readonly status:number; constructor(code:string,status=400){super(code);this.code=code;this.status=status;}
+}
+const fail=(code:string,status=400):never=>{throw new AutomationError(code,status);};
+const isObject=(x:unknown):x is Record<string,unknown>=>Boolean(x)&&typeof x==='object'&&!Array.isArray(x);
+const encoder=new TextEncoder();
+const text=(x:unknown,max:number,min=1):string=>{
+  if(typeof x!=='string')return fail('invalid_data');
+  const s=x.trim();
+  if(s.length<min||encoder.encode(s).length>max||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(s))return fail('invalid_data');
+  return s;
+};
+const clean=(s:string)=>s.replace(/\s+/gu,' ').trim();
+const HOSTS:Record<string,string>={'pib.gov.in':'Press Information Bureau','www.pib.gov.in':'Press Information Bureau','github.blog':'GitHub Blog','blog.cloudflare.com':'Cloudflare Blog','huggingface.co':'Hugging Face','devblogs.microsoft.com':'Microsoft Developer Blogs','www.nasa.gov':'NASA','nasa.gov':'NASA','arxiv.org':'arXiv (preprint)','www.arxiv.org':'arXiv (preprint)'};
+export function clockKeys(now:Date){
+  const local=new Date(now.getTime()+330*60000);
+  const day=local.toISOString().slice(0,10);
+  const weekday=local.getUTCDay();
+  const monday=new Date(local);monday.setUTCDate(monday.getUTCDate()-((weekday+6)%7));
+  return {day,utc:now.toISOString().slice(0,10),week:monday.toISOString().slice(0,10),commitDay:weekday===2||weekday===5};
+}
+export function normalizeSource(raw:string,kind:Kind){
+  let u:URL;
+  try{u=new URL(raw);}catch{return fail('invalid_source');}
+  if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash)return fail('invalid_source');
+  if(kind==='github-update'){
+    if(u.hostname!=='github.com'||!/^\/CoderDebajyoti\/[A-Za-z0-9_.-]+\/commit\/[a-f0-9]{40}$/i.test(u.pathname)||u.search)return fail('invalid_source');
+    return u.href;
+  }
+  if(!HOSTS[u.hostname]||u.pathname==='/')return fail('invalid_source');
+  if((u.hostname==='arxiv.org'||u.hostname==='www.arxiv.org')&&!u.pathname.startsWith('/abs/'))return fail('invalid_source');
+  if(u.hostname==='huggingface.co'&&!u.pathname.startsWith('/blog/'))return fail('invalid_source');
+  for(const key of [...u.searchParams.keys()])if(/^utm_|^fbclid$|^gclid$/i.test(key))u.searchParams.delete(key);
+  u.searchParams.sort();
+  return u.href;
+}
+export function titleKey(s:string){return s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu,' ').trim();}
+function similar(a:string,b:string){
+  if(a===b)return true;
+  const aa=new Set(a.split(' ').filter(s=>s.length>2)),bb=new Set(b.split(' ').filter(s=>s.length>2));
+  const intersection=[...aa].filter(s=>bb.has(s)).length;
+  return aa.size>=5&&bb.size>=5&&intersection/Math.max(aa.size,bb.size)>=.85;
+}
+function candidate(value:unknown,now:Date):Candidate{
+  if(!isObject(value))return fail('invalid_candidate');
+  const kind=value.kind;
+  if(kind!=='news'&&kind!=='github-update')return fail('invalid_candidate');
+  const title=text(value.title,200,8),url=normalizeSource(text(value.url,2048),kind);
+  const dt=new Date(text(value.publishedAt,40));
+  const age=now.getTime()-dt.getTime(),maxAge=kind==='news'?72:168;
+  if(!Number.isFinite(age)||age< -300000||age>maxAge*3600000)return fail('stale_source');
+  const categorySlug=text(value.categorySlug,80);
+  if(!TECHNOLOGY_CATEGORIES.some(c=>c.slug===categorySlug))return fail('invalid_category');
+  const host=new URL(url).hostname;
+  const region=kind==='github-update'||host.endsWith('pib.gov.in')?'India':'Global';
+  return {kind,title,url,publisher:kind==='github-update'?'GitHub':HOSTS[host],publishedAt:dt.toISOString(),region,categorySlug,evidence:clean(text(value.evidence,4500,160))};
+}
+export async function getAutomationMode(db:D1Database):Promise<AutomationMode>{
+  const row=await db.prepare('SELECT mode FROM automation_settings WHERE id=1').first<{mode:AutomationMode}>();
+  return row?.mode==='draft'||row?.mode==='publish'?row.mode:'off';
+}
+export async function setAutomationMode(db:D1Database,mode:unknown){
+  if(mode!=='off'&&mode!=='draft'&&mode!=='publish')return fail('invalid_mode');
+  await db.prepare('UPDATE automation_settings SET mode=?,updated_at=? WHERE id=1').bind(mode,new Date().toISOString()).run();
+}
+export async function getAutomationHistory(db:D1Database){
+  return (await db.prepare('SELECT id,day_ist,kind,status,reserved_neurons,article_id,error_code,started_at,finished_at FROM automation_runs ORDER BY started_at DESC LIMIT 20').all<Omit<Run,'candidate_json'|'title_key'|'source_url'|'mode'|'day_utc'|'week_ist'>>()).results??[];
+}
+export async function reserveAutomation(db:D1Database,raw:unknown,now=new Date()){
+  const mode=await getAutomationMode(db);
+  if(mode==='off')return {status:'disabled'} as const;
+  const keys=clockKeys(now);
+  if(await db.prepare('SELECT id FROM automation_runs WHERE day_ist=? OR day_utc=? LIMIT 1').bind(keys.day,keys.utc).first())return {status:'already_attempted'} as const;
+  if(!Array.isArray(raw)||raw.length>16)return fail('invalid_candidates');
+  const candidates:Candidate[]=[];
+  for(const v of raw){try{candidates.push(candidate(v,now));}catch(e){if(!(e instanceof AutomationError))throw e;}}
+  candidates.sort((a,b)=>{
+    const priority=(c:Candidate)=>c.kind==='github-update'?(keys.commitDay?0:3):(c.region==='India'?1:c.publisher==='arXiv (preprint)'?3:2);
+    return priority(a)-priority(b)||b.publishedAt.localeCompare(a.publishedAt);
+  });
+  const oldTitles=(await db.prepare("SELECT title FROM articles WHERE is_demonstration=0 ORDER BY COALESCE(published_at,created_at) DESC LIMIT 100").all<{title:string}>()).results??[];
+  for(const c of candidates){
+    if(c.kind==='github-update'&&!keys.commitDay)continue;
+    if(oldTitles.some(r=>similar(titleKey(r.title),titleKey(c.title))))continue;
+    const id=crypto.randomUUID(),title=titleKey(c.title);
+    const result=await db.prepare(
+      "INSERT OR IGNORE INTO automation_runs(id,day_ist,day_utc,week_ist,kind,mode,status,source_url,title_key,candidate_json,reserved_neurons,started_at) "+
+      "SELECT ?,?,?,?,?,?,'reserved',?,?,?,?,? WHERE (SELECT mode FROM automation_settings WHERE id=1)=? "+
+      "AND NOT EXISTS (SELECT 1 FROM article_sources WHERE url=?) "+
+      "AND NOT EXISTS (SELECT 1 FROM automation_runs WHERE (source_url=? OR title_key=?) AND status IN ('reserved','draft','published')) "+
+      "AND (?!='github-update' OR (SELECT COUNT(*) FROM automation_runs WHERE week_ist=? AND kind='github-update' AND status!='failed')<2)"
+    ).bind(id,keys.day,keys.utc,keys.week,c.kind,mode,c.url,title,JSON.stringify(c),DAILY_NEURONS,now.toISOString(),mode,c.url,c.url,title,c.kind,keys.week).run();
+    if(Number(result.meta?.changes)===1)return {status:'reserved',id,mode,candidate:c,budget:DAILY_NEURONS,model:MODEL,maxCalls:MAX_AI_CALLS} as const;
+  }
+  return {status:'no_fresh_source'} as const;
+}
+const COVER:Record<string,string>={'ai-machine-learning':'/images/articles/ai-edge.svg','robotics-drones':'/images/articles/robotics-drone.svg','cybersecurity':'/images/articles/cybersecurity-grid.svg','software-engineering':'/images/articles/software-pipeline.svg','cloud-devops':'/images/articles/cloud-topology.svg','space-research':'/images/articles/space-orbit.svg'};
+export function validatedArticle(raw:unknown,c:Candidate,day:string):ArticleForm{
+  if(!isObject(raw)||raw.verified!==true||!Array.isArray(raw.paragraphs)||raw.paragraphs.length<2||raw.paragraphs.length>5)return fail('verification_failed');
+  const title=text(raw.title,160,12),excerpt=text(raw.summary,500,35);
+  if(excerpt.split(/\s+/u).length>50||/https?:\/\//i.test(title+' '+excerpt))return fail('verification_failed');
+  const sections:Record<string,string>={};
+  for(const p of raw.paragraphs){
+    if(!isObject(p))return fail('verification_failed');
+    const section=text(p.section,40);
+    if(!ARTICLE_SECTION_ORDER.some(s=>s.key===section))return fail('verification_failed');
+    const prose=text(p.text,1400,60),quote=clean(text(p.evidence,900,18));
+    if(!c.evidence.includes(quote)||clean(prose)===quote||/https?:\/\//i.test(prose))return fail('verification_failed');
+    sections[section]=[sections[section],prose].filter(Boolean).join('\n\n');
+  }
+  if(c.publisher==='arXiv (preprint)'&&!/preprint/i.test(title+' '+excerpt+' '+Object.values(sections).join(' ')))return fail('verification_failed');
+  const slugPart=title.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,80).replace(/-+$/,'')||'dispatch';
+  return {...emptyForm(),title,slug:'daily-'+day+'-'+slugPart,excerpt,kind:c.kind,categorySlug:c.categorySlug,region:c.region,coverImage:COVER[c.categorySlug]??'/images/articles/featured-compute.svg',coverAlt:'Editorial illustration for '+c.categorySlug,aiAssisted:true,sections,sources:[{title:c.title,publisher:c.publisher,url:c.url}]};
+}
+export async function completeAutomation(db:D1Database,id:string,raw:unknown,now=new Date()){
+  const run=await db.prepare('SELECT * FROM automation_runs WHERE id=?').bind(id).first<Run>();
+  if(!run||run.status!=='reserved')return fail('run_unavailable',409);
+  if(run.day_ist!==clockKeys(now).day||run.day_utc!==clockKeys(now).utc)return fail('run_expired',409);
+  const mode=await getAutomationMode(db);
+  if(mode==='off')return fail('automation_disabled',409);
+  const resultMode=run.mode==='publish'&&mode==='publish'?'publish':'draft';
+  const c=JSON.parse(run.candidate_json) as Candidate;
+  const form=validatedArticle(raw,c,run.day_ist);
+  const existing=(await db.prepare("SELECT title FROM articles WHERE is_demonstration=0 ORDER BY COALESCE(published_at,created_at) DESC LIMIT 100").all<{title:string}>()).results??[];
+  if(existing.some(a=>similar(titleKey(a.title),titleKey(form.title))))return fail('duplicate_article',409);
+  const save=await prepareAdminArticleSave(db,form,resultMode);
+  const status=resultMode==='publish'?'published':'draft';
+  const guard=db.prepare(
+    "UPDATE automation_runs SET status=CASE WHEN status='reserved' AND (SELECT mode FROM automation_settings WHERE id=1)=? "+
+    "AND NOT EXISTS (SELECT 1 FROM article_sources WHERE url=? AND article_id<>?) THEN ? ELSE 'invalid' END, article_id=?,finished_at=?,error_code=NULL WHERE id=?"
+  ).bind(mode,c.url,save.articleId,status,save.articleId,now.toISOString(),id);
+  const sourceDate=db.prepare('UPDATE article_sources SET published_at=? WHERE article_id=? AND url=?').bind(c.publishedAt,save.articleId,c.url);
+  const results=await db.batch([...save.statements,sourceDate,guard]);
+  if(results.some(r=>!r.success)||Number(results.at(-1)?.meta?.changes)!==1)return fail('publication_failed',409);
+  return {status,articleId:save.articleId,slug:form.slug,title:form.title};
+}
+const ERRORS=new Set(['quota','source_unavailable','generation_failed','verification_failed','publication_failed','configuration','timeout']);
+export async function failAutomation(db:D1Database,id:string,reason:unknown,now=new Date()){
+  const error=typeof reason==='string'&&ERRORS.has(reason)?reason:'generation_failed';
+  await db.prepare("UPDATE automation_runs SET status='failed',error_code=?,finished_at=? WHERE id=? AND status='reserved'").bind(error,now.toISOString(),id).run();
+  return {status:'failed'};
+}

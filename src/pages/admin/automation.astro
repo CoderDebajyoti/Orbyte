@@ -1,0 +1,46 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { getD1Database } from '../../lib/db.ts';
+import { readEditorRequest } from '../../lib/admin/articles.ts';
+import { getAutomationMode,getAutomationHistory,setAutomationMode,DAILY_NEURONS,MODEL } from '../../lib/admin/automation.ts';
+export const prerender=false;
+if(!Astro.locals.adminSession)return Astro.redirect('/admin/login',302);
+const db=getD1Database();
+let mode:'off'|'draft'|'publish'='off',history:Awaited<ReturnType<typeof getAutomationHistory>>=[],error=false;
+try{
+  if(!db)throw new Error();
+  if(Astro.request.method==='POST'){
+    const data=await readEditorRequest(Astro.request);
+    await setAutomationMode(db,data.get('mode'));
+    return Astro.redirect('/admin/automation?saved=1',303);
+  }
+  mode=await getAutomationMode(db);history=await getAutomationHistory(db);
+}catch{error=true;Astro.response.status=503;}
+---
+<AdminLayout title="Automation">
+  <p class="muted">Content Studio / Automation</p>
+  <h1>Automation</h1>
+  <p class="hint">One daily slot, with up to two meaningful GitHub updates per week. News and commits are selected from public sources.</p>
+  {error?<p class="admin-alert">Automation settings are unavailable. Apply the local database migrations and try again.</p>:<>
+    {Astro.url.searchParams.has('saved')&&<p class="admin-success">Automation mode saved.</p>}
+    <section class="stats" aria-label="Automation limits">
+      <div><small>Daily articles</small><strong>1</strong></div><div><small>AI calls per day</small><strong>2 max</strong></div><div><small>Daily budget</small><strong>{DAILY_NEURONS.toLocaleString()} neurons</strong></div><div><small>Commit updates</small><strong>2 / week max</strong></div>
+    </section>
+    <form method="post" class="mode">
+      <h2>Publishing mode</h2>
+      <label><input type="radio" name="mode" value="off" checked={mode==='off'}/> Paused — no AI calls or automatic posts</label>
+      <label><input type="radio" name="mode" value="draft" checked={mode==='draft'}/> Draft only — review generated articles before publishing</label>
+      <label><input type="radio" name="mode" value="publish" checked={mode==='publish'}/> Auto-publish — publish only articles that pass verification checks</label>
+      <p class="hint">Model: {MODEL}. The GitHub workflow is independently disabled until you configure and explicitly enable it. Start with Draft only; never enable paid billing for this workflow.</p>
+      <button class="primary" type="submit">Save mode</button>
+    </form>
+    <h2>Recent runs</h2>
+    {history.length===0?<p class="muted">No scheduled runs yet. The pipeline is not activated.</p>:<div class="history">{history.map(run=><div class="run"><span>{run.day_ist}</span><span class:list={{commit:run.kind==='github-update'}}>{run.kind==='github-update'?'GitHub update':'News'}</span><span>{run.status}</span><span>{run.reserved_neurons} reserved</span><span>{run.article_id?<a href={'/admin/articles/'+encodeURIComponent(run.article_id)}>View article</a>:run.error_code??'—'}</span></div>)}</div>}
+  </>}
+</AdminLayout>
+<style>
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:1.25rem;margin:2rem 0;padding-block:1rem;border-block:1px solid var(--color-border)}
+.stats small,.stats strong{display:block}.stats small{color:var(--color-ink-secondary);font-size:.78rem}.stats strong{font-size:1.25rem;font-weight:600;margin-top:.4rem}
+.mode{display:grid;gap:1rem;margin-bottom:2rem;max-width:54rem}.mode button{justify-self:start}.mode label{display:flex;gap:.65rem;align-items:center}
+.history{overflow:auto}.run{display:grid;grid-template-columns:9rem 10rem 8rem 9rem 1fr;min-width:48rem;padding:1rem 0;border-bottom:1px solid var(--color-border);gap:.5rem;font-size:.9rem}.commit{color:#225c9c}
+</style>

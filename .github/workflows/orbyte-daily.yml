@@ -1,0 +1,38 @@
+name: Orbyte daily editorial automation
+on:
+  schedule:
+    - cron: '17 6-14 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: orbyte-daily-editorial
+  cancel-in-progress: false
+jobs:
+  editorial:
+    # Only standard free public-repository runner; separate opt-in and Free plan attestation.
+    if: ${{ vars.ORBYTE_AUTOMATION_ENABLED == 'true' && vars.ORBYTE_AI_FREE_ONLY == 'true' && !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Run bounded editorial pipeline
+        env:
+          ORBYTE_AUTOMATION_ENABLED: ${{ vars.ORBYTE_AUTOMATION_ENABLED }}
+          ORBYTE_AI_FREE_ONLY: ${{ vars.ORBYTE_AI_FREE_ONLY }}
+          ORBYTE_PUBLIC_ORIGIN: ${{ vars.ORBYTE_PUBLIC_ORIGIN }}
+          ORBYTE_AUTOMATION_SECRET: ${{ secrets.ORBYTE_AUTOMATION_SECRET }}
+          CF_AI_ACCOUNT_ID: ${{ vars.CF_AI_ACCOUNT_ID }}
+          CF_AI_TOKEN: ${{ secrets.CF_AI_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          ORBYTE_EMAIL_FROM: ${{ secrets.ORBYTE_EMAIL_FROM }}
+          ORBYTE_EMAIL_TO: ${{ secrets.ORBYTE_EMAIL_TO }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            python3 scripts/automation/daily.py --manual
+          else
+            python3 scripts/automation/daily.py
+          fi

@@ -1,0 +1,89 @@
+import datetime as dt
+import os
+import pathlib
+import sys
+import unittest
+from unittest.mock import patch
+sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"scripts"/"automation"))
+import daily
+
+NOW=dt.datetime(2026,12,29,8,tzinfo=dt.timezone.utc)
+EVIDENCE="The research team announced a new developer software release. The announcement describes a setup guide and a documentation page. The source does not provide benchmark figures or any claims about adoption."
+
+class AutomationTests(unittest.TestCase):
+    def test_feed_filters_stale_invalid_and_entities(self):
+        feed=f"""<rss><channel>
+        <item><title>AI research tooling release</title><link>https://github.blog/news/example/?utm_source=rss</link><pubDate>Tue, 29 Dec 2026 07:00:00 GMT</pubDate><description>{EVIDENCE}</description></item>
+        <item><title>AI old update</title><link>https://github.blog/old</link><pubDate>Tue, 1 Dec 2026 07:00:00 GMT</pubDate><description>{EVIDENCE}</description></item>
+        <item><title>AI malicious link</title><link>https://evil.example/article</link><pubDate>Tue, 29 Dec 2026 07:00:00 GMT</pubDate><description>{EVIDENCE}</description></item>
+        </channel></rss>""".encode()
+        results=daily.feed_candidates(feed,{"github.blog"},"GitHub Blog",NOW)
+        self.assertEqual(len(results),1)
+        self.assertEqual(results[0]["url"],"https://github.blog/news/example/")
+        self.assertEqual(results[0]["categorySlug"],"ai-machine-learning")
+        self.assertEqual(daily.feed_candidates(b'<!DOCTYPE x [<!ENTITY x "bad">]><rss/>',{"github.blog"},"GitHub Blog",NOW),[])
+    def test_india_listing_fallback_and_release_timestamp(self):
+        markup="""<h3>Ministry of Electronics &amp; IT</h3><li><a href='/PressReleseDetailm.aspx?PRID=123'>Government announces AI tooling release</a></li><h3>Ministry of Defence</h3><li><a href='/PressReleseDetailm.aspx?PRID=456'>AI drone update</a></li>"""
+        matches=daily.pib_listing_links(markup)
+        self.assertEqual(len(matches),1)
+        title,url,category=matches[0]
+        article=f'<div id="ContentPlaceHolder1_PrDateTime">Posted On: 29 DEC 2026 12:00PM by PIB Delhi</div><p>{EVIDENCE}</p><span id="ContentPlaceHolder1_ReleaseId">Release ID: 123</span>'
+        item=daily.pib_article(article,title,url,category,NOW)
+        self.assertEqual(item["publisher"],"Press Information Bureau")
+        self.assertEqual(item["publishedAt"],"2026-12-29T06:30:00+00:00")
+        self.assertIsNone(daily.pib_article(article.replace("29 DEC","01 DEC"),title,url,category,NOW))
+    def test_budget_before_calls(self):
+        b=daily.Budget()
+        with self.assertRaisesRegex(daily.PipelineError,"quota"):
+            b.reserve([{"content":"a"*12001}],100)
+        self.assertEqual(b.calls,0)
+        b.reserve([{"content":"a"*12000}],1600)
+        b.reserve([{"content":"b"*12000}],100)
+        self.assertLessEqual(b.reserved,1000)
+        with self.assertRaisesRegex(daily.PipelineError,"quota"):
+            b.reserve([{"content":"test"}],1)
+        with self.assertRaisesRegex(daily.PipelineError,"quota"):
+            b.check_usage({"prompt_tokens":100,"completion_tokens":9999},1600)
+    def test_schedule_and_commit_meaning(self):
+        self.assertIn(daily.target_hour(NOW),range(6,15))
+        self.assertFalse(daily.eligible(NOW.replace(hour=2)))
+        self.assertTrue(daily.eligible(NOW.replace(hour=14)))
+        self.assertTrue(daily.meaningful("Implement secure dashboard publishing workflow"))
+        self.assertFalse(daily.meaningful("Merge branch with upstream"))
+        self.assertFalse(daily.meaningful("update README"))
+    def test_generation_and_independent_verification(self):
+        candidate={"kind":"news","title":"Example software release","evidence":EVIDENCE}
+        article={"title":"Developer software release includes documentation","summary":"A research team announced a software release for developers with a setup guide and documentation page.","paragraphs":[
+            {"section":"introduction","text":"The research team says it has announced a new software release targeted at developers.","evidence":"The research team announced a new developer software release."},
+            {"section":"development","text":"The published announcement describes a guide for setup together with a documentation page.","evidence":"The announcement describes a setup guide and a documentation page."}]}
+        class Fake:
+            def __init__(self,results): self.results=results;self.calls=0
+            def ask(self,*args): self.calls+=1;return self.results.pop(0)
+        ai=Fake([article,{"approved":True}])
+        self.assertTrue(daily.draft_and_verify(ai,candidate)["verified"]);self.assertEqual(ai.calls,2)
+        ai=Fake([article,{"approved":False}])
+        with self.assertRaisesRegex(daily.PipelineError,"verification_failed"):daily.draft_and_verify(ai,candidate)
+        ai=Fake([{**article,"paragraphs":[{**x,"evidence":"Fake unsupported statement"} for x in article["paragraphs"]]}])
+        with self.assertRaisesRegex(daily.PipelineError,"verification_failed"):daily.draft_and_verify(ai,candidate)
+        self.assertEqual(ai.calls,1)
+    def test_disabled_never_calls_network(self):
+        with patch.dict(os.environ,{"ORBYTE_AUTOMATION_ENABLED":"false"},clear=True),patch.object(daily,"request") as req:
+            self.assertEqual(daily.run(True),0);req.assert_not_called()
+    def test_preflight_lock_never_calls_ai_or_collectors(self):
+        env={"ORBYTE_AUTOMATION_ENABLED":"true","ORBYTE_AI_FREE_ONLY":"true","ORBYTE_PUBLIC_ORIGIN":"https://orbyte.example.org","ORBYTE_AUTOMATION_SECRET":"s"*43,"CF_AI_ACCOUNT_ID":"a"*32,"CF_AI_TOKEN":"not-a-real-token"}
+        with patch.dict(os.environ,env,clear=True),patch.object(daily,"json_request",return_value={"status":"already_attempted"}) as api,patch.object(daily,"news_candidates") as collect,patch.object(daily.AI,"ask") as ai:
+            self.assertEqual(daily.run(True),0);collect.assert_not_called();ai.assert_not_called();self.assertEqual(api.call_count,1)
+    def test_full_mocked_run_saves_draft_without_notification(self):
+        env={"ORBYTE_AUTOMATION_ENABLED":"true","ORBYTE_AI_FREE_ONLY":"true","ORBYTE_PUBLIC_ORIGIN":"https://orbyte.example.org","ORBYTE_AUTOMATION_SECRET":"s"*43,"CF_AI_ACCOUNT_ID":"a"*32,"CF_AI_TOKEN":"fake-token"}
+        candidate={"kind":"news","title":"Example source","evidence":EVIDENCE}
+        calls=[{"status":"no_fresh_source"},{"status":"reserved","id":"test-run","budget":daily.DAILY_BUDGET,"model":daily.MODEL,"maxCalls":daily.MAX_CALLS,"candidate":candidate},{"status":"draft","slug":"example","title":"Example draft"}]
+        with patch.dict(os.environ,env,clear=True),patch.object(daily,"json_request",side_effect=calls) as api,patch.object(daily,"github_candidates",return_value=[]),patch.object(daily,"news_candidates",return_value=[candidate]),patch.object(daily,"draft_and_verify",return_value={"verified":True}) as generate,patch.object(daily,"notify") as email:
+            self.assertEqual(daily.run(True),0)
+            self.assertEqual(api.call_count,3)
+            generate.assert_called_once()
+            email.assert_not_called()
+    def test_url_guard_and_no_paid_fallback(self):
+        with self.assertRaises(daily.PipelineError):daily.fixed_origin("http://localhost:4321")
+        with self.assertRaises(daily.PipelineError):daily.public_url("https://github.blog.evil.example/news",{"github.blog"})
+        self.assertEqual(daily.MODEL,"@cf/google/gemma-4-26b-a4b-it")
+if __name__=="__main__":unittest.main()
