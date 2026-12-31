@@ -35,3 +35,12 @@ test('PIB preview verifies MIME and bytes, bounds fetch, prohibits redirects',as
   assert.equal(await fetchPibCover(pib,async()=>new Response(new Uint8Array([255,216,255]),{headers:{'Content-Type':'image/jpeg','Content-Length':'3000001'}})),null);
   assert.equal(await fetchPibCover('https://example.org/photo.jpg',async()=>{throw Error('must not fetch');}),null);
 });
+
+test('current attributed PIB photo resolves to a direct local JPG with explicit dimensions',()=>{
+  const cover='https://static.pib.gov.in/WriteReadData/userfiles/image/image003UY3B.jpg';
+  const local=socialCoverPath('telecom-update',cover);
+  assert.equal(local,'/images/social/pib-brics-communications-2026-08-21.jpg');
+  const result=socialMetadata(page,undefined,local,'BRICS Communications Ministers Meeting');
+  assert.equal(result.image,'https://orbyte.example.org'+local);
+  assert.deepEqual(result.dimensions,{width:624,height:416,type:'image/jpeg'});
+});

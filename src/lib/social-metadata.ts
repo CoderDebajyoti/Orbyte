@@ -1,4 +1,6 @@
 export const DEFAULT_SOCIAL_IMAGE = '/images/orbyte-social.png';
+const PIB_BRICS_PHOTO = 'https://static.pib.gov.in/WriteReadData/userfiles/image/image003UY3B.jpg';
+const PIB_BRICS_ASSET = '/images/social/pib-brics-communications-2026-08-21.jpg';
 
 export function socialMetadata(page: URL, configuredSite?: URL, cover?: string, coverAlt?: string) {
   const base = configuredSite ?? page;
@@ -14,7 +16,9 @@ export function socialMetadata(page: URL, configuredSite?: URL, cover?: string, 
       }
     } catch { /* Use the branded fallback for an unusable cover URL. */ }
   }
-  return { canonical, image: image.href, alt: fallback ? 'Orbyte logo and wordmark' : coverAlt || 'Article cover image', fallback };
+  const dimensions = fallback ? { width: 1200, height: 630, type: 'image/png' } :
+    image.pathname === PIB_BRICS_ASSET ? { width: 624, height: 416, type: 'image/jpeg' } : undefined;
+  return { canonical, image: image.href, alt: fallback ? 'Orbyte logo and wordmark' : coverAlt || 'Article cover image', fallback, dimensions };
 }
 
 
@@ -30,6 +34,7 @@ export function officialPibCover(raw: string): URL | null {
 }
 
 export function socialCoverPath(slug: string, cover: string, updatedAt?: string): string {
+  if (cover === PIB_BRICS_PHOTO) return PIB_BRICS_ASSET;
   if (!officialPibCover(cover) || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return cover;
   const version = updatedAt ? '?v=' + encodeURIComponent(updatedAt) : '';
   return '/social-cover/' + slug + version;
