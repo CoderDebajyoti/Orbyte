@@ -1,0 +1,73 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Header from '../components/Header.astro';
+import Footer from '../components/Footer.astro';
+import { SITE } from '../data/site';
+---
+
+<BaseLayout
+  title={`About - ${SITE.name}`}
+  description="Learn about Orbyte, its independent technology coverage, editorial process, and the developer behind the publication."
+>
+  <Header />
+  <main id="main-content" class="container about-page">
+    <header class="about-intro">
+      <p class="eyebrow">THE PUBLICATION</p>
+      <h1>About Orbyte</h1>
+      <p class="lede">Explore what moves the future.</p>
+      <p>
+        Orbyte is an independent technology publication built to make important developments in
+        computer science and engineering easier to understand. It brings together research,
+        emerging technologies, and practical software insights for curious readers, developers,
+        and students.
+      </p>
+    </header>
+
+    <section aria-labelledby="coverage-heading">
+      <h2 id="coverage-heading">What we cover</h2>
+      <p>Artificial intelligence and machine learning, software engineering, cybersecurity, cloud computing,
+        and related developments in research, hardware, robotics, and emerging technologies.
+        The focus is on meaningful advances, with an interest in India's technology ecosystem.</p>
+    </section>
+
+    <section aria-labelledby="editorial-heading">
+      <h2 id="editorial-heading">How we publish</h2>
+      <p>Orbyte uses AI-assisted workflows to discover, summarise, and draft articles. The editorial process
+        includes source checks and links to original references so readers can verify the information.
+        AI-assisted content is labelled, and publication is guided by editorial judgment.</p>
+      <p>Our aim is clarity, context, and transparency rather than simply repeating headlines.</p>
+    </section>
+
+    <section class="about-publisher" aria-labelledby="publisher-heading">
+      <p class="eyebrow">BEHIND ORBYTE</p>
+      <h2 id="publisher-heading">{SITE.author}</h2>
+      <p class="publisher-role">{SITE.authorRole}</p>
+      <p>Orbyte is a personal software project and editorial initiative. The <a href="/activity">My Activity</a>
+        section shares development milestones from public projects, grounded in real GitHub commits.</p>
+    </section>
+
+    <nav class="about-actions" aria-label="Explore Orbyte">
+      <a href="/">Explore articles <span aria-hidden="true">&rarr;</span></a>
+      <a href="/activity">My Activity <span aria-hidden="true">&rarr;</span></a>
+    </nav>
+  </main>
+  <Footer />
+</BaseLayout>
+
+<style>
+  .about-page { max-width: 49rem; padding-block: clamp(2.5rem, 6vw, 4.5rem) 4rem; }
+  .about-intro { padding-bottom: 1.75rem; border-bottom: 1px solid var(--color-border); }
+  .eyebrow { font-family: var(--font-mono); color: var(--color-accent); font-size: .76rem; letter-spacing: .1em; }
+  h1 { font-family: var(--font-serif); font-size: clamp(2.5rem, 6vw, 4rem); font-weight: 500; line-height: 1.1; margin: .45rem 0 .6rem; }
+  .lede { font-family: var(--font-serif); font-size: clamp(1.2rem, 3vw, 1.5rem); color: var(--color-ink); }
+  p { color: var(--color-ink-secondary); line-height: 1.75; }
+  p + p { margin-top: .75rem; }
+  section { padding-block: 1.65rem; border-bottom: 1px solid var(--color-border); }
+  h2 { font-family: var(--font-serif); font-size: clamp(1.5rem, 3vw, 1.85rem); font-weight: 500; margin: 0 0 .5rem; }
+  .about-publisher h2 { margin-top: .45rem; }
+  .publisher-role { font-size: .9rem; margin-top: 0; }
+  a { color: var(--color-accent); text-underline-offset: .18em; }
+  .about-actions { display: flex; flex-wrap: wrap; gap: 1rem 1.75rem; margin-top: 1.75rem; font-size: .9rem; }
+  .about-actions a { text-decoration: none; font-weight: 500; }
+  .about-actions a:hover { text-decoration: underline; }
+</style>
