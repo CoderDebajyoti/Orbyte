@@ -94,4 +94,9 @@ class AutomationTests(unittest.TestCase):
         with self.assertRaises(daily.PipelineError):daily.fixed_origin("http://localhost:4321")
         with self.assertRaises(daily.PipelineError):daily.public_url("https://github.blog.evil.example/news",{"github.blog"})
         self.assertEqual(daily.MODEL,"@cf/google/gemma-4-26b-a4b-it")
+    def test_editorial_priority(self):
+        self.assertLess(daily.editorial_priority("ai-machine-learning","AI research"),daily.editorial_priority("cloud-devops","Telecom reforms and broadband growth"))
+        self.assertLess(daily.editorial_priority("software-engineering","Compiler updates"),daily.editorial_priority("space-research","NASA mission"))
+        self.assertEqual(daily.categorize("New database engine and compiler release"),"software-engineering")
+
 if __name__=="__main__":unittest.main()

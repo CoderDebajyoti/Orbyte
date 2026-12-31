@@ -93,6 +93,14 @@ export async function setAutomationMode(db:D1Database,mode:unknown){
 export async function getAutomationHistory(db:D1Database){
   return (await db.prepare('SELECT id,day_ist,kind,status,reserved_neurons,article_id,error_code,started_at,finished_at FROM automation_runs ORDER BY started_at DESC LIMIT 20').all<Omit<Run,'candidate_json'|'title_key'|'source_url'|'mode'|'day_utc'|'week_ist'>>()).results??[];
 }
+/** Prefer AI and computer-science coverage before general communications news. */
+function editorialPriority(c: Candidate): number {
+  if (c.kind === 'github-update') return 0;
+  if (/\btelecom(?:munications?)?\b|\bbroadband\b|\b5g\b|\b6g\b|\btele-density\b/i.test(c.title) &&
+      !/\bartificial intelligence\b|\bai\b|\bmachine learning\b|\bsoftware\b|\bcybersecurity\b/i.test(c.title)) return 6;
+  return ({'ai-machine-learning':1,'software-engineering':2,'cybersecurity':2,'cloud-devops':3,
+    'semiconductors-hardware':4,'robotics-drones':4} as Record<string,number>)[c.categorySlug] ?? 5;
+}
 export async function reserveAutomation(db:D1Database,raw:unknown,now=new Date()){
   const mode=await getAutomationMode(db);
   if(mode==='off')return {status:'disabled'} as const;
@@ -102,8 +110,9 @@ export async function reserveAutomation(db:D1Database,raw:unknown,now=new Date()
   const candidates:Candidate[]=[];
   for(const v of raw){try{candidates.push(candidate(v,now));}catch(e){if(!(e instanceof AutomationError))throw e;}}
   candidates.sort((a,b)=>{
-    const priority=(c:Candidate)=>c.kind==='github-update'?(keys.commitDay?0:3):(c.region==='India'?1:c.publisher==='arXiv (preprint)'?3:2);
-    return priority(a)-priority(b)||b.publishedAt.localeCompare(a.publishedAt);
+    const priority=(c:Candidate)=>c.kind==='github-update'&&!keys.commitDay?99:editorialPriority(c);
+    const region=(c:Candidate)=>c.region==='India'?0:c.publisher==='arXiv (preprint)'?2:1;
+    return priority(a)-priority(b)||region(a)-region(b)||b.publishedAt.localeCompare(a.publishedAt);
   });
   const oldTitles=(await db.prepare("SELECT title FROM articles WHERE is_demonstration=0 ORDER BY COALESCE(published_at,created_at) DESC LIMIT 100").all<{title:string}>()).results??[];
   for(const c of candidates){

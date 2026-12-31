@@ -32,7 +32,7 @@ Orbyte is an independent technology publication built with Astro 7 SSR on Cloudf
 
 ## Current Development Status
 
-Orbyte is **deployed to Cloudflare Workers** at the live URL above. Production D1 and GitHub OAuth are configured; the owner has verified production admin sign-in. The first production automation workflow has been triggered in **Draft only** mode and awaits validation. Public demo, local draft, and local activity data are not automatically copied into production.
+Orbyte is **deployed to Cloudflare Workers** at the live URL above. Production D1 and GitHub OAuth are configured; the owner has verified production admin sign-in. The first production automation workflow completed successfully in **Draft only** mode on 31 December 2026 (IST), saving a real draft that the owner reviewed and published. Public demo, local draft, and local activity data are not automatically copied into production.
 
 | Area | Status | Notes and Verification Evidence |
 | :--- | :--- | :--- |
@@ -41,12 +41,19 @@ Orbyte is **deployed to Cloudflare Workers** at the live URL above. Production D
 | Admin authentication | Live and verified | Unauthorized requests redirect to GitHub login; the owner successfully signed in to the production Content Studio. |
 | Content Studio article management | Implemented and tested | Draft/edit/publish/unpublish/archive, validated source URLs, date sorting, clickable breadcrumbs and manual X/LinkedIn sharing. |
 | My Activity | Implemented | Homepage shows two published verified GitHub updates; archive opens all updates, ten per page. |
-| Free-tier editorial automation | Draft-only production validation | GitHub Actions workflow activated; first live draft run is queued. Auto-publishing is not enabled. |
+| Free-tier editorial automation | First production run verified | GitHub Actions completed successfully and saved a draft; editorial publication remained under the owner’s control. |
 | Local automation preview | Implemented and tested | A supervised real Workers AI local draft previously completed successfully. |
 | Publication analytics | Planned | No analytics tracking or dashboard routes are implemented yet. |
 | Production deployment | Live | Cloudflare Workers Builds connected to GitHub; separate production OAuth and D1 bindings. |
 
 ---
+
+## Recent Development Updates
+
+- **31 December 2026:** Confirmed the first production AI-generated draft and successful manual publication.
+- **Editorial focus:** AI, machine learning, software engineering, cybersecurity and cloud computing now take precedence over general telecom coverage in the local implementation.
+- **Social sharing:** X captions now include the title and a length-limited summary; LinkedIn offers the full copyable caption with the article URL. Social previews prefer the article cover, otherwise the Orbyte logo card.
+- These latest code improvements are prepared locally for review, commit, and deployment; the verified first successful production automation predates them.
 
 ## Key Features
 
@@ -57,7 +64,7 @@ Orbyte is **deployed to Cloudflare Workers** at the live URL above. Production D
 - **Resilient D1 fallback**: When the `DB` binding is absent or tables are uninitialized, [src/lib/articles-repo.ts](src/lib/articles-repo.ts) falls back to the 7 demonstration dispatches in [src/data/articles.ts](src/data/articles.ts). Once D1 is initialized, public queries exclude drafts and archived articles.
 - **Source-based visual policy**: Verified first-party PIB photos may be used with attribution. When no suitable image is available, real articles use a text-only layout instead of generic editorial illustrations.
 - **My Activity**: Verified public GitHub-based posts appear separately at `/activity` with pagination. The homepage displays only the latest two.
-- **Metadata & SEO**: Canonical URLs (when `Astro.site` is configured), Open Graph tags, Twitter/X summary cards, JSON-LD `Article` structured data, and `noindex` headers/meta on admin and 404 pages.
+- **Metadata & SEO**: Absolute canonical URLs and Open Graph / X summary-card metadata, using an article cover where available and a branded Orbyte logo preview otherwise, JSON-LD `Article` structured data, and `noindex` headers/meta on admin and 404 pages.
 
 ### Protected Content Studio (`/admin`)
 
@@ -65,13 +72,13 @@ Orbyte is **deployed to Cloudflare Workers** at the live URL above. Production D
 - **Hashed D1 sessions**: 256-bit random session tokens stored in `admin_sessions` strictly as domain-separated HMAC-SHA-256 hex digests (`1`-hour maximum TTL, `__Host-orbyte_session` on HTTPS, `orbyte_session` on local HTTP).
 - **Strict origin & CSRF controls**: Canonical `APP_ORIGIN` enforcement, same-origin validation (`Origin` or `Sec-Fetch-Site: same-origin` + `Referer`) for `POST` mutations, `Cache-Control: private, no-store`, and `Referrer-Policy: same-origin` applied only to authenticated admin HTML documents.
 - **Article lifecycle management**: Create drafts, edit existing posts while preserving immutable slugs, publish (requiring at least one body section and one HTTP/HTTPS source URL for non-demonstration articles), unpublish back to draft, or archive without hard deletion. Supports `news` and `github-update` article kinds, pagination (`25` per page), status filtering, and chronological IST sorting.
-- **Manual social share composers**: Published articles render manual `Share to X` and `Share to LinkedIn` links when `APP_ORIGIN` is a valid public HTTPS domain. Nothing posts automatically.
+- **Manual social share composers**: Published articles render manual `Share to X` and `Share to LinkedIn` links when `APP_ORIGIN` is a valid public HTTPS domain. X uses a length-limited title and summary; LinkedIn provides a full copyable caption with the article URL. Nothing posts automatically.
 
 ### Free-Tier Daily Editorial Automation
 
 - **Fail-closed activation**: Database settings initialize to `'off'` (Paused), and [.github/workflows/orbyte-daily.yml](.github/workflows/orbyte-daily.yml) runs only on public repositories when both `ORBYTE_AUTOMATION_ENABLED` and `ORBYTE_AI_FREE_ONLY` variables are `'true'`.
 - **Single daily attempt lock**: Enforces at most one run per IST calendar day and per UTC quota day (`day_ist` and `day_utc` unique constraints), plus a cap of 2 `github-update` posts per IST week (preferred on Tuesdays and Fridays).
-- **Allowlisted source collection**: Prioritizes Indian government technology press releases (Press Information Bureau), followed by official feeds from GitHub Blog, Cloudflare Blog, Hugging Face Blog, Microsoft Developer Blogs, NASA, and arXiv `cs.AI` (explicitly labeled as preprints), plus optional public commit metadata from `CoderDebajyoti`.
+- **Allowlisted source collection**: Prioritizes AI, machine learning, software engineering, cybersecurity and cloud computing across official sources (PIB, GitHub Blog, Cloudflare Blog, Hugging Face Blog, Microsoft Developer Blogs, NASA and arXiv `cs.AI`, labeled as preprints). Indian sources break topic ties; broad telecom news is lower priority. Public commit metadata remains preferred on GitHub update days.
 - **Bounded two-stage Workers AI pipeline**: Fixed to `@cf/google/gemma-4-26b-a4b-it`, capped at 2 calls and a conservative `1,000`-neuron daily reservation. Each generated paragraph must cite an exact supporting excerpt present in the supplied source text, checked by both a second AI verification call and server-side validation before atomic D1 persistence.
 - **Optional publication email**: When Resend credentials are configured, waits 5 minutes after a confirmed public publish before sending a single notification email (skipped for drafts and failures).
 

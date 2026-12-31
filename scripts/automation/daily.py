@@ -37,13 +37,13 @@ FEEDS = (
     ("https://rss.arxiv.org/rss/cs.AI", {"rss.arxiv.org", "arxiv.org", "www.arxiv.org"}, "arXiv (preprint)"),
 )
 CATEGORIES = {
-    "ai-machine-learning": r"\bartificial intelligence\b|\bai\b|\bmachine learning\b|\bneural\b|\bllm\b|\bmodel\b",
+    "ai-machine-learning": r"\bartificial intelligence\b|\bai\b|\bmachine learning\b|\bneural\b|\bllm\b|\b(?:language|foundation|generative|diffusion) model\b|\bdeep learning\b|\bai agents?\b",
     "robotics-drones": r"\brobot|\bdrone\b|autonomous",
     "cybersecurity": r"cyber|vulnerabilit|security|encryption|malware|\bcve\b|deepfake",
     "cloud-devops": r"\bcloud\b|devops|kubernetes|compute|serverless|networking|telecom|\b5g\b|\b6g\b",
     "space-research": r"\bisro\b|\bnasa\b|satellite|spacecraft|space technology|space research|space sector",
     "semiconductors-hardware": r"semiconductor|chipset|microprocessor|hardware|\bgpu\b|fabrication",
-    "software-engineering": r"\bsoftware\b|developer|programming|open.source|github|release|digital infrastructure",
+    "software-engineering": r"\bsoftware\b|developer|programming|open.source|github|\balgorithms?\b|\bdatabases?\b|\bcompilers?\b|\bruntime\b|\bapi\b|\bcomputer science\b",
     "startups-innovation": r"startup|innovation|research and development",
 }
 
@@ -188,7 +188,7 @@ def feed_candidates(data: bytes, hosts: set[str], publisher: str, now: dt.dateti
         if urllib.parse.urlsplit(url).hostname == "huggingface.co" and not urllib.parse.urlsplit(url).path.startswith("/blog/"):
             continue
         evidence = bounded(plain(field(item, {"encoded", "content", "description", "summary"})), 4500)
-        category = categorize(title + " " + evidence[:900])
+        category = categorize(title) or categorize(evidence[:900])
         if not category or len(evidence) < 160:
             continue
         results.append({"kind": "news", "title": title, "url": url,
@@ -286,6 +286,14 @@ def pib_candidates(now):
         except PipelineError:continue
     return out
 
+def editorial_priority(category, title):
+    # Core computer science first, then adjacent technical topics.
+    if re.search(r"\btelecom(?:munications?)?\b|\bbroadband\b|\b5g\b|\b6g\b|\btele-density\b", title, re.I) and not re.search(r"\bartificial intelligence\b|\bai\b|\bmachine learning\b|\bsoftware\b|\bcybersecurity\b", title, re.I):
+        return 5
+    return {"ai-machine-learning": 0, "software-engineering": 1,
+            "cybersecurity": 1, "cloud-devops": 2, "semiconductors-hardware": 3,
+            "robotics-drones": 3}.get(category, 4)
+
 def news_candidates(now):
     out = pib_candidates(now)
     for feed, hosts, publisher in FEEDS:
@@ -294,7 +302,10 @@ def news_candidates(now):
             out.extend(feed_candidates(data, hosts, publisher, now))
         except PipelineError:
             continue
-    out.sort(key=lambda c: (2 if c['publisher']=='Press Information Bureau' else 0 if c['publisher']=='arXiv (preprint)' else 1, c['publishedAt']), reverse=True)
+    # Stable sort: newest first within a topic; India remains a tie-breaker.
+    out.sort(key=lambda c: c['publishedAt'], reverse=True)
+    out.sort(key=lambda c: (editorial_priority(c['categorySlug'], c['title']),
+                            0 if c['publisher']=='Press Information Bureau' else 2 if c['publisher']=='arXiv (preprint)' else 1))
     return out[:12]
 
 def github_json(path):

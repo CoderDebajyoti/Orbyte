@@ -156,3 +156,15 @@ test('automation allows attributed first-party photo only, otherwise no cover',a
     assert.equal(hasArticleCover({coverImage:'/images/articles/ai-edge.svg',imageSourceType:'editorial-illustration'}),false);
   } finally {sqlite.close();}
 });
+
+test('AI and CS editorial focus beats generic telecom; commit days remain preferred',async()=>{
+  const {db,sqlite}=database();
+  try{
+    await setAutomationMode(db,'draft');
+    const telecom=source({title:'Department of Telecommunications reviews broadband growth',url:'https://www.pib.gov.in/PressReleseDetailm.aspx?PRID=123',categorySlug:'cloud-devops'});
+    const ai=source({title:'AI model research tooling released',url:'https://huggingface.co/blog/example',categorySlug:'ai-machine-learning'});
+    const wed=new Date('2026-12-30T08:00:00Z');
+    const chosen=await reserveAutomation(db,[telecom,source(),ai],wed);
+    assert.equal(chosen.status,'reserved');assert.equal(chosen.candidate.categorySlug,'ai-machine-learning');
+  }finally{sqlite.close();}
+});
