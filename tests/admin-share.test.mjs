@@ -26,3 +26,10 @@ test('X caption preserves title and clips description within a conservative budg
   assert.ok(Array.from(caption).length + 24 <= 280);
   assert.ok(links.linkedinCaption.includes('Research update '.repeat(99)));
 });
+
+test('WhatsApp share opens the recipient chooser with full title, summary and URL',()=>{
+  const links=articleShareLinks('https://orbyte.example.org',article);
+  const wa=new URL(links.whatsapp);
+  assert.equal(wa.hostname,'wa.me');assert.equal(wa.pathname,'/');
+  assert.equal(wa.searchParams.get('text'),article.title+'\n\n'+article.excerpt+'\n\n'+links.articleUrl);
+});

@@ -99,4 +99,40 @@ class AutomationTests(unittest.TestCase):
         self.assertLess(daily.editorial_priority("software-engineering","Compiler updates"),daily.editorial_priority("space-research","NASA mission"))
         self.assertEqual(daily.categorize("New database engine and compiler release"),"software-engineering")
 
+    def test_readme_deployed_link_is_new_explicit_public_context(self):
+        def file(patch):
+            return [{"filename":"README.md","patch":patch}]
+        self.assertEqual(daily.readme_deployed_link(file("+**Live publication:** [Orbyte](https://orbyte.workers.dev/)")), "https://orbyte.workers.dev/")
+        for diff in ("+Documentation https://project.example.org/", "+Live website https://example.org/?token=abc",
+                     "+Live website https://127.0.0.1/", "+Live website https://project.local/",
+                     "+Deployment URL pending https://project.example.org/",
+                     "-Live website https://project.example.org/\n+Live site https://project.example.org/"):
+            self.assertIsNone(daily.readme_deployed_link(file(diff)))
+        self.assertIsNone(daily.readme_deployed_link([{"filename":"src/index.ts","patch":"+Live website https://project.example.org/"}]))
+
+    def test_readme_only_never_becomes_activity_but_adds_nearby_context(self):
+        code_sha="a"*40
+        doc_sha="b"*40
+        def commit(sha,msg):
+            return {"sha":sha,"author":{"login":daily.OWNER},"commit":{"message":msg,"committer":{"date":"2026-12-29T07:00:00Z"}}}
+        code=commit(code_sha,"Implement article sharing controls")
+        docs=commit(doc_sha,"Update README")
+        def api(path):
+            if path.startswith("/users/"): return [{"name":"Orbyte","private":False,"description":"Independent technology publication"}]
+            if "/commits?" in path: return [docs,code]
+            if path.endswith(doc_sha): return {"files":[{"filename":"README.md","patch":"+Live publication: https://orbyte.workers.dev/"}]}
+            if path.endswith(code_sha): return {"files":[{"filename":"src/share.ts"}],"stats":{"additions":10,"deletions":1}}
+            raise AssertionError(path)
+        with patch.object(daily,"github_json",side_effect=api):
+            results=daily.github_candidates(NOW)
+        self.assertEqual(len(results),1)
+        self.assertTrue(results[0]["url"].endswith(code_sha))
+        self.assertIn("https://orbyte.workers.dev/", results[0]["evidence"])
+        self.assertIn("not independently verified", results[0]["evidence"])
+        def docs_only(path):
+            if "/commits?" in path: return [docs]
+            return api(path)
+        with patch.object(daily,"github_json",side_effect=docs_only):
+            self.assertEqual(daily.github_candidates(NOW),[])
+
 if __name__=="__main__":unittest.main()

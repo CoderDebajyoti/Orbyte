@@ -36,5 +36,7 @@ export function articleShareLinks(origin: string | undefined, article: ShareArti
   x.searchParams.set('url', articleUrl);
   const linkedin = new URL('https://www.linkedin.com/sharing/share-offsite/');
   linkedin.searchParams.set('url', articleUrl);
-  return { articleUrl, x: x.href, linkedin: linkedin.href, linkedinCaption };
+  const whatsapp = new URL('https://wa.me/');
+  whatsapp.searchParams.set('text', linkedinCaption);
+  return { articleUrl, x: x.href, linkedin: linkedin.href, linkedinCaption, whatsapp: whatsapp.href };
 }
