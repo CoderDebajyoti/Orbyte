@@ -1,0 +1,78 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import AdminBreadcrumb from '../../components/admin/AdminBreadcrumb.astro';
+import { getD1Database } from '../../lib/db.ts';
+import { DAILY_PAGE_VIEW_CAP,getAnalyticsDashboard,type AnalyticsDashboard } from '../../lib/analytics.ts';
+export const prerender=false;
+if(!Astro.locals.adminSession)return Astro.redirect('/admin/login',302);
+const range=Astro.url.searchParams.get('days')==='30'?30:7;
+let stats:AnalyticsDashboard|null=null;
+try{
+  const db=getD1Database();
+  if(db)stats=await getAnalyticsDashboard(db,range);
+}catch{ /* analytics can remain unavailable until migration is applied */ }
+if(!stats)Astro.response.status=503;
+const count=(value:number)=>new Intl.NumberFormat('en-IN').format(value);
+const label=(day:string)=>new Intl.DateTimeFormat('en-IN',{day:'numeric',month:'short',timeZone:'UTC'}).format(new Date(day+'T00:00:00Z'));
+const max=Math.max(1,...(stats?.days.map(d=>d.views)??[]));
+---
+<AdminLayout title="Analytics">
+  <AdminBreadcrumb items={[{label:'Analytics',href:'/admin/analytics'}]}/>
+  <header class="analytics-heading">
+    <div>
+      <h1>Analytics</h1>
+      <p class="hint">Public readership, measured by recorded page views. Dates use India Standard Time.</p>
+    </div>
+    <nav class="range" aria-label="Analytics date range">
+      <a class:list={['admin-button',{primary:range===7}]} href="/admin/analytics?days=7" aria-current={range===7?'page':undefined}>7 days</a>
+      <a class:list={['admin-button',{primary:range===30}]} href="/admin/analytics?days=30" aria-current={range===30?'page':undefined}>30 days</a>
+    </nav>
+  </header>
+  {!stats?<p class="admin-alert">Analytics data is unavailable. Apply the analytics D1 migration and try again. No fabricated statistics are displayed.</p>:<>
+    <section class="stats" aria-label="Recorded page view totals">
+      <div><small>Page views</small><strong>{count(stats.pageViews)}</strong></div>
+      <div><small>Article views</small><strong>{count(stats.articleViews)}</strong></div>
+      <div><small>Homepage views</small><strong>{count(stats.homeViews)}</strong></div>
+      <div><small>Activity page views</small><strong>{count(stats.activityViews)}</strong></div>
+    </section>
+    {stats.pageViews===0&&<p class="muted">No qualifying page views have been recorded in this period yet. Collection begins after the analytics migration; older traffic is not backfilled.</p>}
+    {stats.cappedDays>0&&<p class="admin-alert">The daily recording cap ({count(DAILY_PAGE_VIEW_CAP)} views) was reached on {stats.cappedDays} day(s). Counts for those days are lower bounds.</p>}
+    <section class="analytics-section" aria-labelledby="trend-title">
+      <h2 id="trend-title">Daily trend</h2>
+      <div class="trend">
+        {stats.days.map(d=><div class="trend-row">
+          <time datetime={d.day}>{label(d.day)}</time>
+          <div class="bar-track" aria-hidden="true"><span class="bar" style={'width:'+Math.round(d.views/max*100)+'%'}></span></div>
+          <strong aria-label={d.views+' recorded views'}>{count(d.views)}{d.capped?'+':''}</strong>
+        </div>)}
+      </div>
+    </section>
+    <section class="analytics-section" aria-labelledby="popular-title">
+      <h2 id="popular-title">Popular articles</h2>
+      {stats.popularArticles.length===0?<p class="muted">No qualifying article views have been recorded in this period.</p>:
+      <ol class="popular">
+        {stats.popularArticles.map(article=><li>
+          <span>{article.published?<a href={'/articles/'+article.slug}>{article.title}</a>:article.title}</span>
+          <strong>{count(article.views)} <span class="muted">views</span></strong>
+        </li>)}
+      </ol>}
+    </section>
+  </>}
+  <section class="measurement">
+    <h2>About the numbers</h2>
+    <p class="hint">Counts include qualifying public HTML navigations to the homepage, activity archive and published non-demonstration articles. Known bots, prefetches, admin sessions, non-HTML requests and privacy opt-outs are excluded when detected. Requests without modern browser navigation headers or served entirely from browser cache may be missed. Refreshes count again. This is an approximate page-view measure, not a count of unique visitors or sessions.</p>
+    <p class="hint">No analytics cookies, IP addresses, visitor IDs, user-agent strings, referrers or query strings are stored. Only aggregate day/page counts are retained. Tracking stops at {count(DAILY_PAGE_VIEW_CAP)} recorded views per day to bound database writes.</p>
+  </section>
+</AdminLayout>
+<style>
+.analytics-heading{display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:1rem}
+.range{display:flex;gap:.5rem;flex-wrap:wrap}
+.range .admin-button{white-space:nowrap}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));gap:1rem;margin:2rem 0;padding-block:1rem;border-block:1px solid var(--color-border)}
+.stats div{padding:.75rem 0}.stats small,.stats strong{display:block}.stats small{color:var(--color-ink-secondary);font-size:.82rem}.stats strong{font-size:clamp(1.6rem,4vw,2.3rem);font-weight:600;margin-top:.45rem}
+.analytics-section{border-bottom:1px solid var(--color-border);padding-block:1.6rem;max-width:58rem}
+.trend{display:grid;gap:.65rem}.trend-row{display:grid;grid-template-columns:4rem minmax(0,1fr) minmax(3rem,auto);align-items:center;gap:.7rem;font-size:.85rem}.trend-row strong{text-align:right;font-variant-numeric:tabular-nums}.trend-row time{white-space:nowrap;color:var(--color-ink-secondary)}
+.bar-track{height:.65rem;background:var(--color-border);border-radius:.15rem;overflow:hidden}.bar{display:block;height:100%;background:var(--color-accent)}
+.popular{margin:0;padding-left:1.5rem}.popular li{padding:.85rem 0;border-bottom:1px solid var(--color-border)}.popular li::marker{font-family:var(--font-mono);color:var(--color-ink-secondary)}.popular strong{float:right;margin-left:1rem;font-size:.9rem;font-variant-numeric:tabular-nums}.popular li::after{content:'';display:block;clear:both}
+.measurement{margin-top:2rem;max-width:58rem}.measurement p{margin-bottom:.6rem}
+</style>

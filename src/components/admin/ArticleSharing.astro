@@ -8,7 +8,7 @@ const links = articleShareLinks(tryGetAuthConfig()?.appOrigin, article);
 {article.status === 'published' && (
   <section class="sharing" id="sharing" aria-labelledby="sharing-title">
     <h2 id="sharing-title">Share article</h2>
-    <p class="hint">Share to X or LinkedIn. LinkedIn copies the heading and summary automatically; paste them into the composer before posting.</p>
+    <p class="hint">Share to X or LinkedIn. LinkedIn copies the full caption (including the URL) before opening the composer. Paste it before posting.</p>
     <div class="share-actions">
       {links ? <>
         <a class="admin-button" href={links.x} target="_blank" rel="noopener noreferrer">Share to X</a>
@@ -23,6 +23,7 @@ const links = articleShareLinks(tryGetAuthConfig()?.appOrigin, article);
       <div class="share-caption" id="linkedin-copy-fallback" hidden>
       <label for="linkedin-caption">LinkedIn caption</label>
       <textarea id="linkedin-caption" readonly rows="5">{links.linkedinCaption}</textarea>
+      <a class="admin-button" href={links.linkedin} target="_blank" rel="noopener noreferrer">Continue to LinkedIn after copying</a>
       </div>
     </>}
     {!links && <p class="hint">Sharing is available after deployment with the public HTTPS site address. Localhost is not a public article link.</p>}
@@ -33,17 +34,36 @@ const links = articleShareLinks(tryGetAuthConfig()?.appOrigin, article);
   const fallback = document.querySelector<HTMLElement>('#linkedin-copy-fallback');
   const caption = document.querySelector<HTMLTextAreaElement>('#linkedin-caption');
   const status = document.querySelector<HTMLElement>('#share-copy-status');
-  shareLink?.addEventListener('click', async () => {
-    if (!caption || !status) return;
+  shareLink?.addEventListener('click', async (event) => {
+    if (!caption || !status || !shareLink) return;
+    // Cancel the default new-tab navigation until the clipboard operation completes.
+    event.preventDefault();
+    const url = shareLink.href;
+    const text = caption.value;
+    let copied = false;
     try {
-      await navigator.clipboard.writeText(caption.value);
-      if (fallback) fallback.hidden = true;
-      status.textContent = 'Heading and summary copied. Paste them into LinkedIn before posting.';
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
+      await navigator.clipboard.writeText(text);
+      copied = true;
     } catch {
+      // Older mobile browsers can still support selecting and copying a textarea.
       if (fallback) fallback.hidden = false;
       caption.focus();
       caption.select();
-      status.textContent = 'Clipboard permission was unavailable. Return here to copy the caption manually.';
+      caption.setSelectionRange(0, text.length);
+      try { copied = document.execCommand('copy'); } catch { copied = false; }
+    }
+    if (copied) {
+      if (fallback) fallback.hidden = true;
+      status.textContent = 'Full caption copied. Paste it into LinkedIn before posting.';
+      // Same-tab navigation avoids popup-blocking after the awaited clipboard operation.
+      window.location.assign(url);
+    } else {
+      if (fallback) fallback.hidden = false;
+      caption.focus();
+      caption.select();
+      caption.setSelectionRange(0, text.length);
+      status.textContent = 'Clipboard is unavailable. Copy the selected caption manually, then continue to LinkedIn.';
     }
   });
 </script>

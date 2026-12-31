@@ -43,7 +43,7 @@ Orbyte is **deployed to Cloudflare Workers** at the live URL above. Production D
 | My Activity | Implemented | Homepage shows two published verified GitHub updates; archive opens all updates, ten per page. |
 | Free-tier editorial automation | First production run verified | GitHub Actions completed successfully and saved a draft; editorial publication remained under the owner’s control. |
 | Local automation preview | Implemented and tested | A supervised real Workers AI local draft previously completed successfully. |
-| Publication analytics | Planned | No analytics tracking or dashboard routes are implemented yet. |
+| Publication analytics | Implemented locally | Protected /admin/analytics dashboard with recorded page views, 7/30-day trends and popular articles. Apply additive migration 0004 before deploying. |
 | Production deployment | Live | Cloudflare Workers Builds connected to GitHub; separate production OAuth and D1 bindings. |
 
 ---
@@ -52,7 +52,7 @@ Orbyte is **deployed to Cloudflare Workers** at the live URL above. Production D
 
 - **31 December 2026:** Confirmed the first production AI-generated draft and successful manual publication.
 - **Editorial focus:** AI, machine learning, software engineering, cybersecurity and cloud computing now take precedence over general telecom coverage in the local implementation.
-- **Social sharing:** X captions now include the title and a length-limited summary; LinkedIn copies the title and summary automatically while opening the share composer with the article URL. Social previews prefer the article cover, otherwise the Orbyte logo card.
+- **Social sharing:** X captions now include the title and a length-limited summary; LinkedIn copies the full caption before opening the share composer and exposes a manual fallback only when clipboard access fails. Social previews prefer the article cover, otherwise the Orbyte logo card.
 - These latest code improvements are prepared locally for review, commit, and deployment; the verified first successful production automation predates them.
 
 ## Key Features
@@ -72,7 +72,7 @@ Orbyte is **deployed to Cloudflare Workers** at the live URL above. Production D
 - **Hashed D1 sessions**: 256-bit random session tokens stored in `admin_sessions` strictly as domain-separated HMAC-SHA-256 hex digests (`1`-hour maximum TTL, `__Host-orbyte_session` on HTTPS, `orbyte_session` on local HTTP).
 - **Strict origin & CSRF controls**: Canonical `APP_ORIGIN` enforcement, same-origin validation (`Origin` or `Sec-Fetch-Site: same-origin` + `Referer`) for `POST` mutations, `Cache-Control: private, no-store`, and `Referrer-Policy: same-origin` applied only to authenticated admin HTML documents.
 - **Article lifecycle management**: Create drafts, edit existing posts while preserving immutable slugs, publish (requiring at least one body section and one HTTP/HTTPS source URL for non-demonstration articles), unpublish back to draft, or archive without hard deletion. Supports `news` and `github-update` article kinds, pagination (`25` per page), status filtering, and chronological IST sorting.
-- **Manual social share composers**: Published articles render manual `Share to X` and `Share to LinkedIn` links when `APP_ORIGIN` is a valid public HTTPS domain. X uses a length-limited title and summary; LinkedIn automatically copies the title and summary when opening the share composer with the article URL. Nothing posts automatically.
+- **Manual social share composers**: Published articles render manual `Share to X` and `Share to LinkedIn` links when `APP_ORIGIN` is a valid public HTTPS domain. X uses a length-limited title and summary; LinkedIn copies the full caption (title, summary and URL) before opening the share composer, with a manual copy fallback if clipboard access is denied. Nothing posts automatically.
 
 ### Free-Tier Daily Editorial Automation
 
@@ -129,6 +129,8 @@ flowchart TD
 3. **[migrations/0003_automation.sql](migrations/0003_automation.sql)**:
    - `automation_settings`: Singleton row (`id = 1`) storing `mode` (`'off'`, `'draft'`, `'publish'`), initialized to `'off'`.
    - `automation_runs`: Daily lock and audit log (`id`, unique `day_ist`, unique `day_utc`, `week_ist`, `kind`, `mode`, `status`, `source_url`, `title_key`, `candidate_json`, `reserved_neurons`, `article_id`, `error_code`, `started_at`, `finished_at`).
+4. **[migrations/0004_analytics.sql](migrations/0004_analytics.sql)**:
+   - `analytics_daily`: Privacy-first aggregate page counts by IST date, including article views; no visitor identifiers, analytics cookies or raw event records.
 
 ---
 
@@ -328,11 +330,12 @@ Once running:
 | `/activity` | Public | Published GitHub project updates, paginated ten per page |
 | `/articles/[slug]` | Public | Article reader view with 7 sections, sources, reading time, and related articles |
 | `/admin/login` | Public (noindex) | GitHub OAuth sign-in page |
-| `/admin` | Admin Session | Content Studio dashboard (`/admin/articles`, `/admin/automation`, Planned Analytics) |
+| `/admin` | Admin Session | Content Studio dashboard (`/admin/articles`, `/admin/automation`, `/admin/analytics`) |
 | `/admin/articles` | Admin Session | Paginated article index with status filter and chronological IST sorting |
 | `/admin/articles/new` | Admin Session | Create and save draft or publish new article |
 | `/admin/articles/[id]` | Admin Session | Edit, publish/unpublish, archive, and access manual social share links |
 | `/admin/automation` | Admin Session | View neuron/run limits, switch mode (`off`/`draft`/`publish`), inspect run history |
+| `/admin/analytics` | Admin Session | View recorded public page views, date trends and popular articles (7 or 30 days) |
 
 ### API Endpoints
 
@@ -391,7 +394,7 @@ The production admin login has been verified. Follow the supervised rollout chec
 
 ### Planned / Unimplemented
 
-- **Analytics**: Shown as `Planned` on `/admin`; not implemented.
+- **Analytics limitations:** [Privacy-first analytics](docs/analytics.md) records approximate page views, not unique people or sessions, and requires migration 0004 plus deployment. Traffic before activation is not backfilled.
 - **Supervised automation rollout**: Production is deployed and OAuth verified; first production AI draft validation, auto-publish approval and optional email notifications remain pending.
 
 ---
