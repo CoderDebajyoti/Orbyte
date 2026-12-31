@@ -4,7 +4,6 @@ import argparse
 import base64
 import datetime as dt
 import email.utils
-import hashlib
 import html
 import json
 import math
@@ -436,12 +435,11 @@ def github_candidates(now):
                 return out
     return out
 
-def target_hour(now):
-    day = now.astimezone(IST).date().isoformat()
-    return 6 + hashlib.sha256(day.encode()).digest()[0] % 9
-
 def eligible(now):
-    return target_hour(now) <= now.hour <= 14
+    # Keep an IST-local early-morning window, including delayed runner starts.
+    # The server independently enforces both IST and UTC daily quota locks.
+    local_time = now.astimezone(IST).time()
+    return dt.time(2, 30) <= local_time < dt.time(10, 0)
 
 def fixed_origin(raw):
     u = urllib.parse.urlsplit(raw)
@@ -554,7 +552,7 @@ def run(force=False):
         return 0
     now=dt.datetime.now(dt.timezone.utc)
     if not force and not eligible(now):
-        print("Not today's scheduled time yet.")
+        print("Outside the overnight IST schedule window.")
         return 0
     origin=fixed_origin(os.environ.get("ORBYTE_PUBLIC_ORIGIN",""))
     secret=os.environ.get("ORBYTE_AUTOMATION_SECRET","")

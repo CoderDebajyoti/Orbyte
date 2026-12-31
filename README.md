@@ -77,6 +77,7 @@ Orbyte is **deployed to Cloudflare Workers** at the live URL above. Production D
 ### Free-Tier Daily Editorial Automation
 
 - **Fail-closed activation**: Database settings initialize to `'off'` (Paused), and [.github/workflows/orbyte-daily.yml](.github/workflows/orbyte-daily.yml) runs only on public repositories when both `ORBYTE_AUTOMATION_ENABLED` and `ORBYTE_AI_FREE_ONLY` variables are `'true'`.
+- **Overnight editorial schedule**: First trigger at 2:47 AM IST, plus hourly fallback triggers through 6:47 AM IST; delayed starts are accepted before 10 AM IST.
 - **Single daily attempt lock**: Enforces at most one run per IST calendar day and per UTC quota day (`day_ist` and `day_utc` unique constraints), plus a cap of 2 `github-update` posts per IST week (preferred on Tuesdays and Fridays).
 - **Allowlisted source collection**: Prioritizes AI, machine learning, software engineering, cybersecurity and cloud computing across official sources (PIB, GitHub Blog, Cloudflare Blog, Hugging Face Blog, Microsoft Developer Blogs, NASA and arXiv `cs.AI`, labeled as preprints). Indian sources break topic ties; broad telecom news is lower priority. Public commit metadata remains preferred on GitHub update days.
 - **Bounded two-stage Workers AI pipeline**: Fixed to `@cf/google/gemma-4-26b-a4b-it`, capped at 2 calls and a conservative `1,000`-neuron daily reservation. Each generated paragraph must cite an exact supporting excerpt present in the supplied source text, checked by both a second AI verification call and server-side validation before atomic D1 persistence.

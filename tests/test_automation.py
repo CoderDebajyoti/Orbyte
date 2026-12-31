@@ -53,9 +53,16 @@ class AutomationTests(unittest.TestCase):
         with self.assertRaisesRegex(daily.PipelineError,"quota"):
             b.check_usage({"prompt_tokens":100,"completion_tokens":9999},1600)
     def test_schedule_and_commit_meaning(self):
-        self.assertIn(daily.target_hour(NOW),range(6,15))
-        self.assertFalse(daily.eligible(NOW.replace(hour=2)))
-        self.assertTrue(daily.eligible(NOW.replace(hour=14)))
+        # New Year's Day IST starts on the preceding UTC date.
+        prev = dt.datetime(2026,12,31,tzinfo=dt.timezone.utc)
+        self.assertFalse(daily.eligible(prev.replace(hour=20,minute=59)))
+        for hour in (21,22,23):
+            self.assertTrue(daily.eligible(prev.replace(hour=hour,minute=17)))
+        for hour in (0,1):
+            self.assertTrue(daily.eligible(dt.datetime(2027,1,1,hour,17,tzinfo=dt.timezone.utc)))
+        self.assertTrue(daily.eligible(dt.datetime(2027,1,1,4,29,tzinfo=dt.timezone.utc)))
+        self.assertFalse(daily.eligible(dt.datetime(2027,1,1,4,30,tzinfo=dt.timezone.utc)))
+        self.assertFalse(daily.eligible(NOW.replace(hour=14)))
         self.assertTrue(daily.meaningful("Implement secure dashboard publishing workflow"))
         self.assertFalse(daily.meaningful("Merge branch with upstream"))
         self.assertFalse(daily.meaningful("update README"))
