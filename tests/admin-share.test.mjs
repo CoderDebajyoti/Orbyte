@@ -8,7 +8,8 @@ test('manual composers contain only a public URL and correctly encoded title',()
   const x=new URL(links.x),linkedin=new URL(links.linkedin);
   assert.equal(x.hostname,'twitter.com');assert.equal(x.searchParams.get('text'),article.title+'\n\n'+article.excerpt);
   assert.equal(x.searchParams.get('url'),links.articleUrl);
-  assert.equal(links.linkedinCaption,article.title+'\n\n'+article.excerpt+'\n\n'+links.articleUrl);
+  assert.equal(links.linkedinCaption,article.title+'\n\n'+article.excerpt);
+  assert.ok(!links.linkedinCaption.includes(links.articleUrl));
   assert.equal(linkedin.hostname,'www.linkedin.com');assert.equal(linkedin.searchParams.get('url'),links.articleUrl);
 });
 test('draft, archived, local, insecure, invalid or injected URLs never share',()=>{

@@ -31,7 +31,7 @@ export function articleShareLinks(origin: string | undefined, article: ShareArti
   const headline = clip(title, 254);
   const body = clip(description, 254 - weight(headline) - 2);
   const xCaption = [headline, body].filter(Boolean).join('\n\n');
-  const linkedinCaption = [title, description, articleUrl].filter(Boolean).join('\n\n');
+  const linkedinCaption = [title, description].filter(Boolean).join('\n\n');
   x.searchParams.set('text', xCaption);
   x.searchParams.set('url', articleUrl);
   const linkedin = new URL('https://www.linkedin.com/sharing/share-offsite/');

@@ -52,7 +52,7 @@ Orbyte is **deployed to Cloudflare Workers** at the live URL above. Production D
 
 - **31 December 2026:** Confirmed the first production AI-generated draft and successful manual publication.
 - **Editorial focus:** AI, machine learning, software engineering, cybersecurity and cloud computing now take precedence over general telecom coverage in the local implementation.
-- **Social sharing:** X captions now include the title and a length-limited summary; LinkedIn offers the full copyable caption with the article URL. Social previews prefer the article cover, otherwise the Orbyte logo card.
+- **Social sharing:** X captions now include the title and a length-limited summary; LinkedIn copies the title and summary automatically while opening the share composer with the article URL. Social previews prefer the article cover, otherwise the Orbyte logo card.
 - These latest code improvements are prepared locally for review, commit, and deployment; the verified first successful production automation predates them.
 
 ## Key Features
@@ -72,7 +72,7 @@ Orbyte is **deployed to Cloudflare Workers** at the live URL above. Production D
 - **Hashed D1 sessions**: 256-bit random session tokens stored in `admin_sessions` strictly as domain-separated HMAC-SHA-256 hex digests (`1`-hour maximum TTL, `__Host-orbyte_session` on HTTPS, `orbyte_session` on local HTTP).
 - **Strict origin & CSRF controls**: Canonical `APP_ORIGIN` enforcement, same-origin validation (`Origin` or `Sec-Fetch-Site: same-origin` + `Referer`) for `POST` mutations, `Cache-Control: private, no-store`, and `Referrer-Policy: same-origin` applied only to authenticated admin HTML documents.
 - **Article lifecycle management**: Create drafts, edit existing posts while preserving immutable slugs, publish (requiring at least one body section and one HTTP/HTTPS source URL for non-demonstration articles), unpublish back to draft, or archive without hard deletion. Supports `news` and `github-update` article kinds, pagination (`25` per page), status filtering, and chronological IST sorting.
-- **Manual social share composers**: Published articles render manual `Share to X` and `Share to LinkedIn` links when `APP_ORIGIN` is a valid public HTTPS domain. X uses a length-limited title and summary; LinkedIn provides a full copyable caption with the article URL. Nothing posts automatically.
+- **Manual social share composers**: Published articles render manual `Share to X` and `Share to LinkedIn` links when `APP_ORIGIN` is a valid public HTTPS domain. X uses a length-limited title and summary; LinkedIn automatically copies the title and summary when opening the share composer with the article URL. Nothing posts automatically.
 
 ### Free-Tier Daily Editorial Automation
 
