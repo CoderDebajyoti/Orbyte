@@ -16,3 +16,52 @@ export function socialMetadata(page: URL, configuredSite?: URL, cover?: string, 
   }
   return { canonical, image: image.href, alt: fallback ? 'Orbyte logo and wordmark' : coverAlt || 'Article cover image', fallback };
 }
+
+
+// Only first-party PIB raster photos are proxied; never fetch arbitrary cover URLs.
+export function officialPibCover(raw: string): URL | null {
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== 'https:' || u.hostname !== 'static.pib.gov.in' ||
+        u.username || u.password || u.port || u.search || u.hash ||
+        !/^\/WriteReadData\/[A-Za-z0-9_./-]+\.(?:jpe?g|png|webp)$/i.test(u.pathname)) return null;
+    return u;
+  } catch { return null; }
+}
+
+export function socialCoverPath(slug: string, cover: string, updatedAt?: string): string {
+  if (!officialPibCover(cover) || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return cover;
+  const version = updatedAt ? '?v=' + encodeURIComponent(updatedAt) : '';
+  return '/social-cover/' + slug + version;
+}
+
+const MAX_PREVIEW_BYTES = 3_000_000;
+export async function fetchPibCover(raw: string, fetcher: typeof fetch = fetch): Promise<Response | null> {
+  const source = officialPibCover(raw);
+  if (!source) return null;
+  try {
+    const response = await fetcher(source.href, { redirect: 'error', signal: AbortSignal.timeout(6000), headers: { Accept: 'image/jpeg,image/png,image/webp' } });
+    const mime = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+    if (!response.ok || !response.body || !['image/jpeg','image/png','image/webp'].includes(mime ?? '') ||
+        Number(response.headers.get('content-length') ?? 0) > MAX_PREVIEW_BYTES) return null;
+    const reader = response.body.getReader();
+    const parts: Uint8Array[] = [];
+    let size = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_PREVIEW_BYTES) { await reader.cancel(); return null; }
+      parts.push(value);
+    }
+    const buffer = new ArrayBuffer(size);
+    const bytes = new Uint8Array(buffer);
+    let offset = 0;
+    for (const part of parts) { bytes.set(part, offset); offset += part.length; }
+    const jpeg = size >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
+    const png = size >= 8 && [137,80,78,71,13,10,26,10].every((n,i) => bytes[i] === n);
+    const webp = size >= 12 && String.fromCharCode(...bytes.slice(0,4)) === 'RIFF' && String.fromCharCode(...bytes.slice(8,12)) === 'WEBP';
+    if (!(mime === 'image/jpeg' && jpeg || mime === 'image/png' && png || mime === 'image/webp' && webp)) return null;
+    return new Response(buffer,{headers:{'Content-Type':mime!, 'Cache-Control':'public, max-age=3600, s-maxage=86400','X-Content-Type-Options':'nosniff'}});
+  } catch { return null; }
+}

@@ -15,6 +15,7 @@ import {
   getPublishedRelatedArticles,
 } from '../../lib/articles-repo';
 import { SITE } from '../../data/site';
+import { socialCoverPath } from '../../lib/social-metadata';
 
 const slug = Astro.params.slug ?? '';
 const article = await getPublishedArticleBySlug(slug);
@@ -72,7 +73,7 @@ const articleJsonLd: Record<string, unknown> | undefined = article
   author={article ? SITE.author : SITE.name}
   noindex={!article}
   ogType={article ? 'article' : 'website'}
-  ogImage={article && hasArticleCover(article) ? article.coverImage : undefined}
+  ogImage={article && hasArticleCover(article) ? socialCoverPath(article.slug, article.coverImage, article.updatedAt) : undefined}
   ogImageAlt={article && hasArticleCover(article) ? article.coverAlt : undefined}
   publishedTime={article?.publishedAt}
   modifiedTime={article?.updatedAt}
