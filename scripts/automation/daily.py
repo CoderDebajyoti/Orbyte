@@ -1,6 +1,7 @@
 """Orbyte's fail-closed free-tier editorial job (Python standard library only)."""
 from __future__ import annotations
 import argparse
+import base64
 import datetime as dt
 import email.utils
 import hashlib
@@ -114,6 +115,8 @@ def request(url, *, hosts, payload=None, token=None, limit=2_000_000, timeout=25
         headers["Authorization"] = "Bearer " + token
     if payload is not None:
         headers["Content-Type"] = "application/json"
+        if token and isinstance(payload,dict) and payload.get("action")=="store_cover":
+            headers["X-Orbyte-Cover"] = "1"
     body = json.dumps(payload, ensure_ascii=False).encode() if payload is not None else None
     try:
         req = urllib.request.Request(url, data=body, headers=headers)
@@ -589,6 +592,17 @@ def run(force=False):
         print("Automation stopped safely: "+e.code)
         return 1
     print("Article saved: "+result["status"]+"; AI calls: "+str(ai.budget.calls)+"; conservative budget estimate: "+str(ai.budget.reserved))
+    photo=reservation.get("candidate",{}).get("photo")
+    if isinstance(photo,dict) and isinstance(photo.get("url"),str):
+        try:
+            cover_url=photo["url"]
+            if urllib.parse.urlsplit(cover_url).hostname=="static.pib.gov.in":
+                cover=request(cover_url,hosts={"static.pib.gov.in"},limit=450_000,timeout=10,accept="image/jpeg, image/png, image/webp")
+                if cover and (cover.startswith(b"\xff\xd8\xff") or cover.startswith(b"\x89PNG\r\n\x1a\n") or (cover[:4]==b"RIFF" and cover[8:12]==b"WEBP")):
+                    stored=api({"action":"store_cover","id":run_id,"image":base64.b64encode(cover).decode("ascii")})
+                    print("Social cover storage: "+str(stored.get("status","unavailable")))
+        except (PipelineError,ValueError):
+            print("Social cover storage unavailable; article remains saved.")
     if result["status"]=="published":
         notify(result,origin)
     return 0

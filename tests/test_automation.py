@@ -135,4 +135,13 @@ class AutomationTests(unittest.TestCase):
         with patch.object(daily,"github_json",side_effect=docs_only):
             self.assertEqual(daily.github_candidates(NOW),[])
 
+    def test_automated_photo_storage_is_optional_after_save(self):
+        env={"ORBYTE_AUTOMATION_ENABLED":"true","ORBYTE_AI_FREE_ONLY":"true","ORBYTE_PUBLIC_ORIGIN":"https://orbyte.example.org","ORBYTE_AUTOMATION_SECRET":"s"*43,"CF_AI_ACCOUNT_ID":"a"*32,"CF_AI_TOKEN":"fake-token"}
+        candidate={"kind":"news","title":"Example source","evidence":EVIDENCE,"photo":{"url":"https://static.pib.gov.in/WriteReadData/userfiles/image/photo.jpg","alt":"Official technology photo"}}
+        calls=[{"status":"no_fresh_source"},{"status":"reserved","id":"test-run","budget":daily.DAILY_BUDGET,"model":daily.MODEL,"maxCalls":daily.MAX_CALLS,"candidate":candidate},{"status":"draft","slug":"example","title":"Example draft"},daily.PipelineError("publication_failed")]
+        with patch.dict(os.environ,env,clear=True),patch.object(daily,"json_request",side_effect=calls) as api,patch.object(daily,"github_candidates",return_value=[]),patch.object(daily,"news_candidates",return_value=[candidate]),patch.object(daily,"request",return_value=bytes([255,216,255,0])),patch.object(daily,"draft_and_verify",return_value={"verified":True}):
+            self.assertEqual(daily.run(True),0)
+            self.assertEqual(api.call_args_list[-1].kwargs["payload"]["action"],"store_cover")
+            self.assertEqual(api.call_args_list[-1].kwargs["payload"]["image"],"/9j/AA==")
+
 if __name__=="__main__":unittest.main()

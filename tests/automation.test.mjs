@@ -6,11 +6,12 @@ import {clockKeys, getAutomationMode, setAutomationMode, reserveAutomation, comp
 import {getPublicActivity} from '../src/lib/public-activity.ts';
 import {hasArticleCover} from '../src/data/articles.ts';
 import {handleAutomation} from '../src/lib/admin/automation-http.ts';
+import {storedCoverResponse, decodeStoredCover} from '../src/lib/social-cover-storage.ts';
 function database(){
   const sqlite=new DatabaseSync(':memory:');
-  for(const m of ['0001_initial_schema.sql','0002_article_kind.sql','0003_automation.sql']) sqlite.exec(readFileSync(new URL('../migrations/'+m,import.meta.url),'utf8'));
+  for(const m of ['0001_initial_schema.sql','0002_article_kind.sql','0003_automation.sql','0005_social_covers.sql']) sqlite.exec(readFileSync(new URL('../migrations/'+m,import.meta.url),'utf8'));
   function statement(sql,args=[]){
-    return {bind(...a){return statement(sql,a);},
+    return {bind(...a){return statement(sql,a.map(v=>v instanceof ArrayBuffer?new Uint8Array(v):v));},
       async first(){return sqlite.prepare(sql).get(...args)??null;},
       async all(){return {success:true,results:sqlite.prepare(sql).all(...args)};},
       async run(){return {success:true,meta:{changes:Number(sqlite.prepare(sql).run(...args).changes)}};}};
@@ -166,5 +167,28 @@ test('AI and CS editorial focus beats generic telecom; commit days remain prefer
     const wed=new Date('2026-12-30T08:00:00Z');
     const chosen=await reserveAutomation(db,[telecom,source(),ai],wed);
     assert.equal(chosen.status,'reserved');assert.equal(chosen.candidate.categorySlug,'ai-machine-learning');
+  }finally{sqlite.close();}
+});
+
+test('verified automated PIB covers persist separately and serve directly; other runs and bad bytes cannot store',async()=>{
+  const {db,sqlite}=database();
+  try{
+    await setAutomationMode(db,'draft');
+    const photo={url:'https://static.pib.gov.in/WriteReadData/userfiles/image/photo.jpg',alt:'Officials at the technology launch'};
+    const pib=source({url:'https://www.pib.gov.in/PressReleseDetailm.aspx?PRID=123',photo});
+    const run=await reserveAutomation(db,[pib],now);
+    assert.equal(run.status,'reserved');
+    const saved=await completeAutomation(db,run.id,valid,now);
+    const secret='s'.repeat(43);
+    const req=(id,image)=>new Request('https://orbyte.example.org/api/automation/run',{method:'POST',headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json','X-Orbyte-Cover':'1'},body:JSON.stringify({action:'store_cover',id,image})});
+    const bytes=Buffer.from([255,216,255,0]);
+    assert.equal((await (await handleAutomation(req(run.id,bytes.toString('base64')),db,secret,now)).json()).status,'cover_stored');
+    assert.equal((await (await handleAutomation(req(run.id,'ZmFrZQ=='),db,secret,now)).json()).status,'invalid_image');
+    assert.equal((await (await handleAutomation(req('a'.repeat(36),bytes.toString('base64')),db,secret,now)).json()).status,'no_article');
+    assert.equal(await storedCoverResponse(db,saved.articleId,'https://static.pib.gov.in/WriteReadData/userfiles/image/other.jpg'),null);
+    const response=await storedCoverResponse(db,saved.articleId,photo.url);
+    assert.ok(response);assert.equal(response.headers.get('Content-Type'),'image/jpeg');
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()),bytes);
+    assert.equal(decodeStoredCover('a'.repeat(600004)),null);
   }finally{sqlite.close();}
 });
