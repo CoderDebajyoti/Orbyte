@@ -5,7 +5,7 @@ export const PAGE_SIZE = 25;
 export const MAX_SOURCES = 40;
 export const MAX_FORM_BYTES = 180_000;
 export const COVER_OPTIONS = [
-  'none', '/images/articles/featured-compute.svg', '/images/articles/ai-edge.svg',
+  'none', 'generated', '/images/articles/featured-compute.svg', '/images/articles/ai-edge.svg',
   '/images/articles/robotics-drone.svg', '/images/articles/cybersecurity-grid.svg',
   '/images/articles/software-pipeline.svg', '/images/articles/cloud-topology.svg',
   '/images/articles/space-orbit.svg',
@@ -117,8 +117,8 @@ function validate(form:ArticleForm,intent:SaveIntent,existing?:AdminArticle) {
   if(form.region!=='India'&&form.region!=='Global')throw new ArticleValidationError('Choose India or Global.');
   if(form.kind!=='news'&&form.kind!=='github-update')throw new ArticleValidationError('Choose a valid article type.');
   const cover=limit(form.coverImage,'Cover image',2048,true);
-  if(!COVER_OPTIONS.includes(cover)&&!httpUrl(cover,true))throw new ArticleValidationError('Choose none or a valid HTTPS image URL.');
-  const imageType=form.imageType||null;
+  if(!COVER_OPTIONS.includes(cover)&&!httpUrl(cover,true))throw new ArticleValidationError('Choose none, generated, or a valid HTTPS image URL.');
+  const imageType=cover==='generated'?'editorial-illustration':form.imageType||null;
   if(imageType&&!IMAGE_TYPES.includes(imageType as ImageSourceType))throw new ArticleValidationError('Choose a valid image source type.');
   const sections:ArticleSections={};
   for(const def of ARTICLE_SECTION_ORDER){
@@ -135,8 +135,8 @@ function validate(form:ArticleForm,intent:SaveIntent,existing?:AdminArticle) {
   if(sources.length>MAX_SOURCES)throw new ArticleValidationError('Too many sources.');
   if(new Set(sources.map(s=>s.url)).size!==sources.length)throw new ArticleValidationError('Remove duplicate source URLs.');
   if(intent==='publish'&&!existing?.row.is_demonstration&&sources.length===0)throw new ArticleValidationError('Add at least one source before publishing.');
-  return {title,slug,excerpt,category,region:form.region,cover,coverAlt:limit(form.coverAlt,'Cover alt text',240,true),
-    subtitle:limit(form.subtitle,'Subtitle',240),imageType,imageAttribution:limit(form.imageAttribution,'Image attribution',300),sections,sources};
+  return {title,slug,excerpt,category,region:form.region,cover,coverAlt:cover==='generated'?'Orbyte editorial graphic (not a photograph)':limit(form.coverAlt,'Cover alt text',240,true),
+    subtitle:limit(form.subtitle,'Subtitle',240),imageType,imageAttribution:cover==='generated'?'Orbyte - original editorial graphic':limit(form.imageAttribution,'Image attribution',300),sections,sources};
 }
 
 export async function listAdminArticles(db:D1Database,status:ArticleStatus|'all'='all',page=1,sort:PublicationSort='newest') {

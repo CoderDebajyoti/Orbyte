@@ -7,7 +7,7 @@ import re
 import sys
 import urllib.request
 from daily import (AI, PipelineError, DAILY_BUDGET, MAX_CALLS, MODEL, github_candidates,
-                   news_candidates, draft_and_verify, SafeRedirect)
+                   news_candidates, draft_and_verify, SafeRedirect, manual_job)
 
 ROOT=pathlib.Path(__file__).resolve().parents[2]
 def local_vars(path):
@@ -19,7 +19,7 @@ def local_vars(path):
         values[k.strip()]=v.strip().strip('"').strip("'")
     return values
 
-def preview():
+def preview(request_id=None):
     config=local_vars(ROOT/".env.automation.local")
     secret=local_vars(ROOT/".dev.vars").get("AUTOMATION_SECRET","")
     if config.get("ORBYTE_AI_FREE_ONLY")!="true" or not re.fullmatch(r"[A-Za-z0-9_-]{43,128}",secret):
@@ -36,6 +36,8 @@ def preview():
             return json.loads(data)
         except (OSError,ValueError):
             raise PipelineError("publication_failed") from None
+    if request_id:
+        return manual_job(api,ai,request_id)
     state=api({"action":"reserve","candidates":[]})
     if state.get("status")!="no_fresh_source":
         print("Local preview not started:",state.get("status","unavailable"))
@@ -68,7 +70,7 @@ def preview():
         except PipelineError:pass
         raise
 if __name__=="__main__":
-    try:sys.exit(preview())
+    try:sys.exit(preview(sys.argv[1] if len(sys.argv)==2 else None))
     except (PipelineError,OSError) as e:
         print("Local draft test stopped safely:",e.code if isinstance(e,PipelineError) else "configuration")
         sys.exit(1)

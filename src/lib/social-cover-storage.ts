@@ -21,7 +21,10 @@ export function decodeStoredCover(value:unknown):{bytes:ArrayBuffer;mime:ImageMi
 export async function storeAutomatedCover(db:D1Database, id:string, value:unknown, now=new Date()){
   const image=decodeStoredCover(value);
   if(!image) return {status:'invalid_image'};
-  const run=await db.prepare("SELECT article_id, candidate_json FROM automation_runs WHERE id=? AND status IN ('draft','published')").bind(id).first<{article_id:string;candidate_json:string}>();
+  let run=await db.prepare("SELECT article_id, candidate_json FROM automation_runs WHERE id=? AND status IN ('draft','published')").bind(id).first<{article_id:string;candidate_json:string}>();
+  if(!run?.article_id){
+    try { run=await db.prepare("SELECT article_id, candidate_json FROM manual_generation_runs WHERE id=? AND status IN ('draft','published')").bind(id).first<{article_id:string;candidate_json:string}>(); } catch { /* Manual migration not installed. */ }
+  }
   if(!run?.article_id) return {status:'no_article'};
   const source=JSON.parse(run.candidate_json)?.photo?.url;
   if(typeof source!=='string'||!officialPibCover(source)) return {status:'no_approved_cover'};

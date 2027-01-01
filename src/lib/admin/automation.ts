@@ -9,7 +9,7 @@ export type AutomationMode = 'off'|'draft'|'publish';
 type Kind = 'news'|'github-update';
 type OfficialCover = { url:string; alt:string };
 type CommitRef = { title:string; url:string; publishedAt:string };
-type Candidate = { commits?:CommitRef[]; periodStart?:string; periodEnd?:string; photo?:OfficialCover; kind:Kind; title:string; publisher:string; url:string; publishedAt:string; region:'India'|'Global'; categorySlug:string; evidence:string };
+export type Candidate = { commits?:CommitRef[]; periodStart?:string; periodEnd?:string; photo?:OfficialCover; kind:Kind; title:string; publisher:string; url:string; publishedAt:string; region:'India'|'Global'; categorySlug:string; evidence:string };
 type Run = {
   id:string; day_ist:string; day_utc:string; week_ist:string; kind:Kind; mode:'draft'|'publish';
   status:string; source_url:string; title_key:string; candidate_json:string; reserved_neurons:number;
@@ -52,7 +52,7 @@ export function normalizeSource(raw:string,kind:Kind){
   return u.href;
 }
 export function titleKey(s:string){return s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu,' ').trim();}
-function similar(a:string,b:string){
+export function similar(a:string,b:string){
   if(a===b)return true;
   const aa=new Set(a.split(' ').filter(s=>s.length>2)),bb=new Set(b.split(' ').filter(s=>s.length>2));
   const intersection=[...aa].filter(s=>bb.has(s)).length;
@@ -69,7 +69,7 @@ function pibCover(value:unknown):OfficialCover|undefined {
     return {url:u.href,alt};
   } catch {return undefined;}
 }
-function candidate(value:unknown,now:Date):Candidate{
+export function candidate(value:unknown,now:Date,manualWindow?:{start:number;end:number}):Candidate{
   if(!isObject(value))return fail('invalid_candidate');
   const kind=value.kind;
   if(kind!=='news'&&kind!=='github-update')return fail('invalid_candidate');
@@ -83,9 +83,9 @@ function candidate(value:unknown,now:Date):Candidate{
   if(value.commits!==undefined){
     if(kind!=='github-update'||!Array.isArray(value.commits)||value.commits.length<1||value.commits.length>MAX_SOURCES)return fail('invalid_candidate');
     const local=new Date(now.getTime()+330*60000), weekday=local.getUTCDay();
-    if(weekday!==2&&weekday!==5)return fail('invalid_candidate');
+    if(!manualWindow&&weekday!==2&&weekday!==5)return fail('invalid_candidate');
     local.setUTCHours(2,30,0,0);
-    const end=local.getTime()-330*60000,start=end-(weekday===2?4:3)*86400000;
+    const end=manualWindow?.end??local.getTime()-330*60000,start=manualWindow?.start??end-(weekday===2?4:3)*86400000;
     if(Date.parse(text(value.periodStart,40))!==start||Date.parse(text(value.periodEnd,40))!==end||now.getTime()<end)return fail('invalid_candidate');
     const commits:CommitRef[]=value.commits.map((r)=>{
       if(!isObject(r))return fail('invalid_candidate');
@@ -115,7 +115,7 @@ export async function getAutomationHistory(db:D1Database){
   return (await db.prepare('SELECT id,day_ist,kind,status,reserved_neurons,article_id,error_code,started_at,finished_at FROM automation_runs ORDER BY started_at DESC LIMIT 20').all<Omit<Run,'candidate_json'|'title_key'|'source_url'|'mode'|'day_utc'|'week_ist'>>()).results??[];
 }
 /** Prefer AI and computer-science coverage before general communications news. */
-function editorialPriority(c: Candidate): number {
+export function editorialPriority(c: Candidate): number {
   if (c.kind === 'github-update') return 0;
   if (/\btelecom(?:munications?)?\b|\bbroadband\b|\b5g\b|\b6g\b|\btele-density\b/i.test(c.title) &&
       !/\bartificial intelligence\b|\bai\b|\bmachine learning\b|\bsoftware\b|\bcybersecurity\b/i.test(c.title)) return 6;
@@ -127,6 +127,11 @@ export async function reserveAutomation(db:D1Database,raw:unknown,now=new Date()
   if(mode==='off')return {status:'disabled'} as const;
   const keys=clockKeys(now);
   if(await db.prepare('SELECT id FROM automation_runs WHERE day_ist=? OR day_utc=? LIMIT 1').bind(keys.day,keys.utc).first())return {status:'already_attempted'} as const;
+  const manualTable=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='manual_generation_runs'").first();
+  if(manualTable){
+    const count=await db.prepare('SELECT COUNT(*) n FROM manual_generation_runs WHERE day_ist=? OR day_utc=?').bind(keys.day,keys.utc).first<{n:number}>();
+    if(Number(count?.n)>=3)return {status:'daily_limit'} as const;
+  }
   if(!Array.isArray(raw)||raw.length>16)return fail('invalid_candidates');
   const candidates:Candidate[]=[];
   for(const v of raw){try{candidates.push(candidate(v,now));}catch(e){if(!(e instanceof AutomationError))throw e;}}
@@ -145,13 +150,27 @@ export async function reserveAutomation(db:D1Database,raw:unknown,now=new Date()
       "SELECT ?,?,?,?,?,?,'reserved',?,?,?,?,? WHERE (SELECT mode FROM automation_settings WHERE id=1)=? "+
       "AND NOT EXISTS (SELECT 1 FROM article_sources WHERE url=?) "+
       "AND NOT EXISTS (SELECT 1 FROM automation_runs WHERE (source_url=? OR title_key=?) AND status IN ('reserved','draft','published')) "+
-      "AND (?!='github-update' OR (SELECT COUNT(*) FROM automation_runs WHERE week_ist=? AND kind='github-update' AND status!='failed')<2)"
-    ).bind(id,keys.day,keys.utc,keys.week,c.kind,mode,c.url,title,JSON.stringify(c),DAILY_NEURONS,now.toISOString(),mode,c.url,c.url,title,c.kind,keys.week).run();
+      "AND (?!='github-update' OR (SELECT COUNT(*) FROM automation_runs WHERE week_ist=? AND kind='github-update' AND status!='failed')<2)" + (manualTable?" AND (SELECT COUNT(*) FROM manual_generation_runs WHERE day_ist=? OR day_utc=?)<3":"")
+    ).bind(id,keys.day,keys.utc,keys.week,c.kind,mode,c.url,title,JSON.stringify(c),DAILY_NEURONS,now.toISOString(),mode,c.url,c.url,title,c.kind,keys.week,...(manualTable?[keys.day,keys.utc]:[])).run();
     if(Number(result.meta?.changes)===1)return {status:'reserved',id,mode,candidate:c,budget:DAILY_NEURONS,model:MODEL,maxCalls:MAX_AI_CALLS} as const;
   }
   return {status:'no_fresh_source',mode} as const;
 }
 export function validatedArticle(raw:unknown,c:Candidate,day:string):ArticleForm{
+  // Digests can be rendered from the validated public commit metadata by Orbyte itself.
+  // No model-generated claims are admitted on this path and no AI verification is bypassed.
+  if(isObject(raw)&&raw.format==='commit-metadata'&&c.commits?.length){
+    const groups=new Map<string,string[]>();
+    for(const ref of c.commits){
+      const name=new URL(ref.url).pathname.split('/')[2];
+      const message=ref.title.startsWith(name+': ')?ref.title.slice(name.length+2):ref.title;
+      const lines=groups.get(name)??[];lines.push('- '+message);groups.set(name,lines);
+    }
+    const start=new Date(c.periodStart??'').toISOString(),end=new Date(c.periodEnd??'').toISOString();
+    const title=c.title;
+    const sections={introduction:'This build digest covers '+c.commits.length+' qualifying public GitHub commits across '+groups.size+' repositories, from '+start+' (inclusive) to '+end+' (exclusive). The changes below are the public commit messages, grouped by project; they do not assert independently verified deployments or performance.',development:[...groups].map(([name,lines])=>name+' ('+lines.length+' commits)\n'+lines.join('\n')).join('\n\n'),conclusion:'Each listed commit has an individual GitHub source link. This report is generated directly from public repository metadata and does not include AI-inferred technical claims.'};
+    return {...emptyForm(),title,slug:'daily-'+day+'-'+title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/-+$/,''),excerpt:'A project-by-project review of '+c.commits.length+' public commits across '+groups.size+' repositories, with every qualifying change linked directly to its GitHub source.',kind:c.kind,categorySlug:c.categorySlug,region:c.region,coverImage:'generated',coverAlt:'Orbyte editorial graphic',imageType:'editorial-illustration',imageAttribution:'Orbyte - generated editorial graphic (not a photograph)',aiAssisted:false,sections,sources:c.commits.map(ref=>({title:ref.title,publisher:'GitHub',url:ref.url}))};
+  }
   if(!isObject(raw)||raw.verified!==true||!Array.isArray(raw.paragraphs)||raw.paragraphs.length<2||raw.paragraphs.length>5)return fail('verification_failed');
   const generatedTitle=text(raw.title,160,12),title=c.commits?c.title:generatedTitle,excerpt=text(raw.summary,500,35);
   if(excerpt.split(/\s+/u).length>50||/https?:\/\//i.test(generatedTitle+' '+excerpt))return fail('verification_failed');
@@ -177,7 +196,7 @@ export function validatedArticle(raw:unknown,c:Candidate,day:string):ArticleForm
     sections.technicalExplanation=[sections.technicalExplanation,'Public commit log (commit messages, grouped by project):',listing].filter(Boolean).join('\n\n');
   }
   const slugPart=title.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,80).replace(/-+$/,'')||'dispatch';
-  return {...emptyForm(),title,slug:'daily-'+day+'-'+slugPart,excerpt,kind:c.kind,categorySlug:c.categorySlug,region:c.region,coverImage:c.photo?.url??'none',coverAlt:c.photo?.alt??'No cover image',imageType:c.photo?'official':'',imageAttribution:c.photo?'Image: Press Information Bureau (original release)':'',aiAssisted:true,sections,sources:c.commits?c.commits.map(ref=>({title:ref.title,publisher:"GitHub",url:ref.url})):[{title:c.title,publisher:c.publisher,url:c.url}]};
+  return {...emptyForm(),title,slug:'daily-'+day+'-'+slugPart,excerpt,kind:c.kind,categorySlug:c.categorySlug,region:c.region,coverImage:c.photo?.url??'generated',coverAlt:c.photo?.alt??'Orbyte editorial graphic',imageType:c.photo?'official':'editorial-illustration',imageAttribution:c.photo?'Image: Press Information Bureau (original release)':'Orbyte - generated editorial graphic (not a photograph)',aiAssisted:true,sections,sources:c.commits?c.commits.map(ref=>({title:ref.title,publisher:"GitHub",url:ref.url})):[{title:c.title,publisher:c.publisher,url:c.url}]};
 }
 export async function completeAutomation(db:D1Database,id:string,raw:unknown,now=new Date()){
   const run=await db.prepare('SELECT * FROM automation_runs WHERE id=?').bind(id).first<Run>();

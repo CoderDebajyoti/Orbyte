@@ -114,6 +114,7 @@ export default defineConfig((ctx) => {
         GITHUB_CLIENT_SECRET: bindings.secret(),
         SESSION_SECRET: bindings.secret(),
         AUTOMATION_SECRET: bindings.secret(),
+        GITHUB_DISPATCH_TOKEN: bindings.secret(),
         AUTH_RATE_LIMIT: bindings.rateLimit({
           namespace: '1001',
           simple: {

@@ -1,4 +1,7 @@
 ---
+import { env } from 'cloudflare:workers';
+import { TECHNOLOGY_CATEGORIES } from '../../data/site.ts';
+import { queueManualGeneration, dispatchManualGeneration, getManualHistory } from '../../lib/admin/manual-generation.ts';
 import AdminLayout from '../../layouts/AdminLayout.astro';
 import AdminBreadcrumb from '../../components/admin/AdminBreadcrumb.astro';
 import { getD1Database } from '../../lib/db.ts';
@@ -8,24 +11,36 @@ export const prerender=false;
 if(!Astro.locals.adminSession)return Astro.redirect('/admin/login',302);
 const db=getD1Database();
 let mode:'off'|'draft'|'publish'='off',history:Awaited<ReturnType<typeof getAutomationHistory>>=[],error=false;
+let manualHistory:Awaited<ReturnType<typeof getManualHistory>>=[],manualReady=false,manualError='';
+const dispatchToken=(env as {GITHUB_DISPATCH_TOKEN?:string}).GITHUB_DISPATCH_TOKEN??'';
 try{
   if(!db)throw new Error();
   if(Astro.request.method==='POST'){
     const data=await readEditorRequest(Astro.request);
+    if(data.get('action')==='manual'){
+      if(!/^github_pat_[A-Za-z0-9_]+$/.test(dispatchToken)){return Astro.redirect('/admin/automation?manual=not-configured',303);}
+      try{
+        const job=await queueManualGeneration(db,data.get('kind'),data.get('category'));
+        await dispatchManualGeneration(db,job,dispatchToken);
+        return Astro.redirect('/admin/automation?manual=queued',303);
+      }catch(e){const code=typeof e==='object'&&e&&'code' in e?String(e.code):'unavailable';return Astro.redirect('/admin/automation?manual='+encodeURIComponent(code),303);}
+    }
     await setAutomationMode(db,data.get('mode'));
     return Astro.redirect('/admin/automation?saved=1',303);
   }
   mode=await getAutomationMode(db);history=await getAutomationHistory(db);
+  try{manualHistory=await getManualHistory(db);manualReady=/^github_pat_[A-Za-z0-9_]+$/.test(dispatchToken);}
+  catch{manualError='Apply migration 0006 before enabling manual generation.';}
 }catch{error=true;Astro.response.status=503;}
 ---
 <AdminLayout title="Automation">
   <AdminBreadcrumb items={[{label:'Automation',href:'/admin/automation'}]}/>
   <h1>Automation</h1>
-  <p class="hint">One daily slot, with up to two meaningful GitHub updates per week. News and commits are selected from public sources.</p>
+  <p class="hint">One scheduled daily slot, with up to two meaningful GitHub updates per week. Manual requests are separate, draft-only and quota-limited. News and commits are selected from public sources.</p>
   {error?<p class="admin-alert">Automation settings are unavailable. Apply the local database migrations and try again.</p>:<>
     {Astro.url.searchParams.has('saved')&&<p class="admin-success">Automation mode saved.</p>}
     <section class="stats" aria-label="Automation limits">
-      <div><small>Daily articles</small><strong>1</strong></div><div><small>AI calls per day</small><strong>2 max</strong></div><div><small>Daily budget</small><strong>{DAILY_NEURONS.toLocaleString()} neurons</strong></div><div><small>Commit updates</small><strong>2 / week max</strong></div>
+      <div><small>Scheduled articles</small><strong>1 / day</strong></div><div><small>All attempts</small><strong>3 / day max</strong></div><div><small>Per news attempt</small><strong>{DAILY_NEURONS.toLocaleString()} neurons max</strong></div><div><small>Commit updates</small><strong>2 / week max</strong></div>
     </section>
     <form method="post" class="mode">
       <h2>Publishing mode</h2>
@@ -35,7 +50,23 @@ try{
       <p class="hint">Model: {MODEL}. The GitHub workflow is independently disabled until you configure and explicitly enable it. Start with Draft only; never enable paid billing for this workflow.</p>
       <button class="primary" type="submit">Save mode</button>
     </form>
-    <h2>Recent runs</h2>
+    <section class="mode">
+      <h2>Generate a draft now</h2>
+      <p class="hint">Both requests always create private drafts, regardless of scheduled publishing mode. Build digests use public commit metadata directly; tech news uses at most two verified AI calls. Up to three attempts per IST and UTC day across manual and scheduled runs, with a maximum 3,000 reserved neurons. GitHub runner start time can vary.</p>
+      {manualError&&<p class="admin-alert">{manualError}</p>}
+      {!manualReady&&!manualError&&<p class="hint">Configure the repository-scoped GITHUB_DISPATCH_TOKEN Worker secret to enable these buttons.</p>}
+      {Astro.url.searchParams.get('manual')==='queued'&&<p class="admin-success">Request queued. Refresh this page to see progress.</p>}
+      {Astro.url.searchParams.has('manual')&&Astro.url.searchParams.get('manual')!=='queued'&&<p class="admin-alert">Manual request could not start: {Astro.url.searchParams.get('manual')}.</p>}
+      <form method="post" class="mode">
+        <input type="hidden" name="action" value="manual"/>
+        <label>Tech category <select name="category"><option value="">Any priority topic</option>{TECHNOLOGY_CATEGORIES.map(c=><option value={c.slug}>{c.name}</option>)}</select></label>
+        <button class="primary" type="submit" name="kind" value="news" disabled={!manualReady}>Generate Tech Article</button>
+        <button type="submit" name="kind" value="github-update" disabled={!manualReady}>Generate Build Digest</button>
+      </form>
+      <h3>Manual requests</h3>
+      {manualHistory.length===0?<p class="muted">No manual requests yet.</p>:<div class="history">{manualHistory.map(run=><div class="run"><span>{new Date(run.requested_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}</span><span>{run.kind==='github-update'?'Build digest':'Tech article'}</span><span>{run.status}</span><span>{run.reserved_neurons} reserved</span><span>{run.article_id?<a href={'/admin/articles/'+encodeURIComponent(run.article_id)}>Review draft</a>:run.error_code??'-'}</span></div>)}</div>}
+    </section>
+    <h2>Recent scheduled runs</h2>
     {history.length===0?<p class="muted">No scheduled runs yet. The pipeline is not activated.</p>:<div class="history">{history.map(run=><div class="run"><span>{run.day_ist}</span><span class:list={{commit:run.kind==='github-update'}}>{run.kind==='github-update'?'GitHub update':'News'}</span><span>{run.status}</span><span>{run.reserved_neurons} reserved</span><span>{run.article_id?<a href={'/admin/articles/'+encodeURIComponent(run.article_id)}>View article</a>:run.error_code??'—'}</span></div>)}</div>}
   </>}
 </AdminLayout>

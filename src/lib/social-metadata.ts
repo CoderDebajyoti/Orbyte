@@ -7,7 +7,8 @@ export function socialMetadata(page: URL, configuredSite?: URL, cover?: string, 
   const canonical = new URL(page.pathname, base).href;
   let image = new URL(DEFAULT_SOCIAL_IMAGE, base);
   let fallback = true;
-  if (cover) {
+  // SVG cards are visible on the site, but social crawlers may reject SVG; keep a raster fallback.
+  if (cover && !cover.startsWith('/editorial-cover/')) {
     try {
       const candidate = new URL(cover, base);
       if (['http:', 'https:'].includes(candidate.protocol) && !candidate.username && !candidate.password) {

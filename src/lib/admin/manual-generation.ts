@@ -1,0 +1,99 @@
+import { TECHNOLOGY_CATEGORIES } from '../../data/site.ts';
+import { AutomationError, candidate, clockKeys, DAILY_NEURONS, MAX_AI_CALLS, MODEL, editorialPriority, similar, titleKey, validatedArticle, type Candidate } from './automation.ts';
+import { prepareAdminArticleSave } from './articles.ts';
+export const MAX_DAILY_ATTEMPTS=3;
+export const MANUAL_BUDGET=1000;
+type Kind='news'|'github-update';
+type Job={id:string;day_ist:string;day_utc:string;kind:Kind;category_slug:string|null;status:string;reserved_neurons:number;requested_at:string;started_at:string|null;finished_at:string|null;source_url:string|null;title_key:string|null;candidate_json:string|null;article_id:string|null;error_code:string|null};
+const fail=(code:string,status=400):never=>{throw new AutomationError(code,status);};
+export function manualWindow(now:Date){
+  const local=new Date(now.getTime()+330*60000),weekday=local.getUTCDay();
+  local.setUTCHours(2,30,0,0);
+  const cutoff=local.getTime()-330*60000;
+  const end=(weekday===2||weekday===5)&&now.getTime()>=cutoff?cutoff:Math.floor(now.getTime()/1000)*1000;
+  const days=end===cutoff&&weekday===5?3:4;
+  return {start:end-days*86400000,end};
+}
+export async function getManualRun(db:D1Database,id:string){return db.prepare('SELECT * FROM manual_generation_runs WHERE id=?').bind(id).first<Job>();}
+export async function getManualHistory(db:D1Database){
+  return (await db.prepare('SELECT id,kind,category_slug,status,requested_at,finished_at,reserved_neurons,error_code,article_id FROM manual_generation_runs ORDER BY requested_at DESC LIMIT 20').all<Pick<Job,'id'|'kind'|'category_slug'|'status'|'requested_at'|'finished_at'|'reserved_neurons'|'error_code'|'article_id'>>()).results??[];
+}
+export async function queueManualGeneration(db:D1Database,kind:unknown,category:unknown,now=new Date()){
+  if(kind!=='news'&&kind!=='github-update')return fail('invalid_kind');
+  const categorySlug=kind==='news'&&typeof category==='string'&&category!==''?category:null;
+  if(categorySlug&&!TECHNOLOGY_CATEGORIES.some(c=>c.slug===categorySlug))return fail('invalid_category');
+  const keys=clockKeys(now),id=crypto.randomUUID();
+  // One pending request at a time. Count every attempt including failures, in both calendar days.
+  const result=await db.prepare(
+    "INSERT INTO manual_generation_runs(id,day_ist,day_utc,kind,category_slug,status,reserved_neurons,requested_at) "+
+    "SELECT ?,?,?,?,?,'queued',?,? WHERE "+
+    "(SELECT COUNT(*) FROM manual_generation_runs WHERE day_ist=? OR day_utc=?)+(SELECT COUNT(*) FROM automation_runs WHERE day_ist=? OR day_utc=?)<3 "+
+    "AND NOT EXISTS(SELECT 1 FROM manual_generation_runs WHERE status IN ('queued','collecting','reserved') AND requested_at>?)"
+  ).bind(id,keys.day,keys.utc,kind,categorySlug,kind==='news'?MANUAL_BUDGET:0,now.toISOString(),keys.day,keys.utc,keys.day,keys.utc,new Date(now.getTime()-45*60000).toISOString()).run();
+  if(Number(result.meta?.changes)!==1)return fail('manual_limit_or_busy',409);
+  return {id,kind,categorySlug};
+}
+export async function dispatchManualGeneration(db:D1Database,job:{id:string},token:string,fetcher:typeof fetch=fetch){
+  if(!token||!/^github_pat_[A-Za-z0-9_]+$/.test(token))return fail('dispatch_not_configured',503);
+  try{
+    const response=await fetcher('https://api.github.com/repos/CoderDebajyoti/Orbyte/actions/workflows/orbyte-daily.yml/dispatches',{
+      method:'POST',redirect:'error',headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','Content-Type':'application/json','User-Agent':'Orbyte-manual-generation','X-GitHub-Api-Version':'2022-11-28'},body:JSON.stringify({ref:'main',inputs:{manual_request_id:job.id}}),signal:AbortSignal.timeout(12000)
+    });
+    if(!response.ok)throw new Error('dispatch_failed');
+    return {status:'queued'};
+  }catch{
+    // Dispatch may have been accepted before an ambiguous network failure; prevent all automatic retries.
+    await db.prepare("UPDATE manual_generation_runs SET status='failed',error_code='dispatch_failed',finished_at=? WHERE id=? AND status='queued'").bind(new Date().toISOString(),job.id).run();
+    return fail('dispatch_failed',503);
+  }
+}
+export async function claimManualGeneration(db:D1Database,id:string,now=new Date()){
+  const keys=clockKeys(now);
+  const result=await db.prepare("UPDATE manual_generation_runs SET status='collecting',started_at=? WHERE id=? AND status='queued' AND day_ist=? AND day_utc=? AND requested_at>?").bind(now.toISOString(),id,keys.day,keys.utc,new Date(now.getTime()-45*60000).toISOString()).run();
+  if(Number(result.meta?.changes)!==1)return fail('manual_unavailable',409);
+  const row=await getManualRun(db,id);if(!row)return fail('manual_unavailable',409);
+  const window=manualWindow(new Date(row.requested_at));
+  return {status:'collecting',kind:row.kind,category:row.category_slug,requestedAt:row.requested_at,periodStart:new Date(window.start).toISOString(),periodEnd:new Date(window.end).toISOString()};
+}
+export async function reserveManualGeneration(db:D1Database,id:string,raw:unknown,now=new Date()){
+  const run=await getManualRun(db,id),keys=clockKeys(now);
+  if(!run||run.status!=='collecting'||run.day_ist!==keys.day||run.day_utc!==keys.utc)return fail('manual_unavailable',409);
+  if(!Array.isArray(raw)||raw.length>16)return fail('invalid_candidates');
+  const candidates:Candidate[]=[];
+  for(const v of raw){try{const c=candidate(v,now,run.kind==='github-update'?manualWindow(new Date(run.requested_at)):undefined);if(c.kind===run.kind&&(!run.category_slug||c.categorySlug===run.category_slug)&&(c.kind!=='github-update'||c.commits?.length))candidates.push(c);}catch(e){if(!(e instanceof AutomationError))throw e;}}
+  candidates.sort((a,b)=>editorialPriority(a)-editorialPriority(b)||b.publishedAt.localeCompare(a.publishedAt));
+  const old=(await db.prepare("SELECT title FROM articles WHERE is_demonstration=0 AND (status='published' OR slug NOT LIKE 'local-review-%') ORDER BY COALESCE(published_at,created_at) DESC LIMIT 100").all<{title:string}>()).results??[];
+  for(const c of candidates){
+    if(old.some(r=>similar(titleKey(r.title),titleKey(c.title))))continue;
+    const urls=(c.commits??[{url:c.url}]).map(r=>r.url);
+    const already=await db.prepare("SELECT COUNT(DISTINCT s.url) n FROM article_sources s JOIN articles a ON a.id=s.article_id WHERE s.url IN (SELECT value FROM json_each(?)) AND (s.verified=1 OR a.status='published')").bind(JSON.stringify(urls)).first<{n:number}>();
+    if(Number(already?.n)>=urls.length)continue;
+    const result=await db.prepare("UPDATE manual_generation_runs SET status='reserved',candidate_json=?,source_url=?,title_key=? WHERE id=? AND status='collecting' AND NOT EXISTS(SELECT 1 FROM manual_generation_runs WHERE id<>? AND title_key=? AND status IN ('reserved','draft'))").bind(JSON.stringify(c),c.url,titleKey(c.title),id,id,titleKey(c.title)).run();
+    if(Number(result.meta?.changes)===1)return {status:'reserved',id,mode:'draft',candidate:c,budget:DAILY_NEURONS,model:MODEL,maxCalls:MAX_AI_CALLS};
+  }
+  await failManualGeneration(db,id,'no_fresh_source',now);
+  return {status:'no_fresh_source'};
+}
+export async function completeManualGeneration(db:D1Database,id:string,raw:unknown,now=new Date()){
+  const run=await getManualRun(db,id),keys=clockKeys(now);
+  if(!run||run.status!=='reserved'||!run.candidate_json||run.day_ist!==keys.day||run.day_utc!==keys.utc)return fail('manual_unavailable',409);
+  const c=JSON.parse(run.candidate_json) as Candidate;
+  const form=validatedArticle(raw,c,run.day_ist);
+  form.slug='manual-'+run.day_ist+'-'+id.slice(0,8);
+  const old=(await db.prepare("SELECT title FROM articles WHERE is_demonstration=0 AND slug NOT LIKE 'local-review-%' ORDER BY COALESCE(published_at,created_at) DESC LIMIT 100").all<{title:string}>()).results??[];
+  if(old.some(r=>similar(titleKey(r.title),titleKey(form.title))))return fail('duplicate_article',409);
+  const save=await prepareAdminArticleSave(db,form,'draft');
+  const refs=c.commits??[{url:c.url,publishedAt:c.publishedAt}];
+  const dates=db.prepare("UPDATE article_sources SET published_at=(SELECT json_extract(value,'$.publishedAt') FROM json_each(?) WHERE json_extract(value,'$.url')=article_sources.url),verified=1 WHERE article_id=? AND url IN (SELECT json_extract(value,'$.url') FROM json_each(?))").bind(JSON.stringify(refs),save.articleId,JSON.stringify(refs));
+  // CHECK(status) deliberately aborts the entire D1 batch when a competing completion has consumed the request.
+  const guard=db.prepare("UPDATE manual_generation_runs SET status=CASE WHEN status='reserved' THEN 'draft' ELSE 'invalid' END,article_id=?,finished_at=?,error_code=NULL WHERE id=?").bind(save.articleId,now.toISOString(),id);
+  const results=await db.batch([...save.statements,dates,guard]);
+  if(results.some(r=>!r.success)||Number(results.at(-1)?.meta?.changes)!==1)return fail('publication_failed',409);
+  return {status:'draft',articleId:save.articleId,slug:form.slug,title:form.title};
+}
+export async function failManualGeneration(db:D1Database,id:string,reason:unknown,now=new Date()){
+  const codes=new Set(['quota','source_unavailable','generation_failed','verification_failed','publication_failed','configuration','timeout','no_fresh_source','duplicate_article']);
+  const error=typeof reason==='string'&&codes.has(reason)?reason:'generation_failed';
+  await db.prepare("UPDATE manual_generation_runs SET status='failed',error_code=?,finished_at=? WHERE id=? AND status IN ('queued','collecting','reserved')").bind(error,now.toISOString(),id).run();
+  return {status:'failed'};
+}

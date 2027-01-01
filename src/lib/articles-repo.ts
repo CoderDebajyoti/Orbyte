@@ -11,6 +11,7 @@ import {
   type ImageSourceType,
 } from '../data/articles';
 import { getD1Database, isSchemaUninitializedError } from './db';
+import { GENERATED_COVER, generatedCoverPath } from './generated-cover';
 
 interface ArticleRow {
   id: string;
@@ -193,7 +194,7 @@ function mapRowToArticle(
     updatedAt: row.updated_at ?? undefined,
     displayDate,
     displayTime,
-    coverImage: row.cover_image,
+    coverImage: row.cover_image===GENERATED_COVER?generatedCoverPath(row.slug,row.updated_at??undefined):row.cover_image,
     coverAlt: row.cover_alt,
     imageSourceType: normalizeImageSourceType(row.image_source_type),
     imageAttribution: row.image_attribution ?? undefined,

@@ -1,5 +1,6 @@
 ---
 import ArticleSharing from './ArticleSharing.astro';
+import { generatedCoverDataUri } from '../../lib/generated-cover';
 import { TECHNOLOGY_CATEGORIES } from '../../data/site.ts';
 import { ARTICLE_SECTION_ORDER } from '../../data/articles.ts';
 import { formatPublishedDisplay } from '../../lib/articles-repo.ts';
@@ -33,8 +34,9 @@ const status=article?.row.status;
   </section>
   <section>
     <h2>Cover image</h2>
-    <p class="hint">Use a sourced photograph with permission and credit, or enter none. Label AI-generated images accurately.</p>
-    <label>Cover URL (or none)<input required name="cover_image" list="cover-options" value={form.coverImage} maxlength="2048"/></label>
+    <p class="hint">Use a sourced photograph with permission and credit, enter generated for an original Orbyte editorial graphic, or enter none. Label AI-generated images accurately.</p>
+    {form.coverImage === "generated" && <img src={generatedCoverDataUri(form.title,form.categorySlug,article?.row.published_at??article?.row.created_at??new Date().toISOString())} alt="Orbyte editorial graphic preview; not a photo" width="1200" height="675" style="display:block;width:100%;height:auto;border:1px solid var(--color-border)" />}
+    <label>Cover URL (or generated / none)<input required name="cover_image" list="cover-options" value={form.coverImage} maxlength="2048"/></label>
     <datalist id="cover-options">{COVER_OPTIONS.map(p=><option value={p}/>)}</datalist>
     <label>Image description (alt text)<input required name="cover_alt" value={form.coverAlt} maxlength="240"/></label>
     <div class="field-grid">

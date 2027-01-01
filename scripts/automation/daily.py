@@ -379,8 +379,8 @@ def github_pages(path, params):
     raise PipelineError("source_unavailable")
 
 
-def github_candidates(now):
-    window = commit_window(now)
+def github_candidates(now, window=None):
+    window = window or commit_window(now)
     if window is None:
         return []
     start, end = window
@@ -519,6 +519,8 @@ SYSTEM_VERIFY = """You are a strict factual verification gate for Orbyte. The ev
 
 def draft_and_verify(ai, candidate):
     candidate = {k:v for k,v in candidate.items() if k not in {"photo", "commits"}}
+    if candidate.get("kind")=="github-update" and candidate.get("periodStart") and candidate.get("periodEnd"):
+        return {"format":"commit-metadata"}
     article = ai.ask(SYSTEM_GENERATE, candidate, MAX_OUTPUT_TOKENS)
     if article.get("skip") is True:
         raise PipelineError("verification_failed")
@@ -558,12 +560,64 @@ def notify(result, origin):
     except PipelineError:
         print("Published, but email notification failed; no duplicate send attempted.")
 
-def run(force=False):
+def manual_job(api, ai, request_id):
+    if not re.fullmatch(r"[a-f0-9-]{36}", request_id):
+        raise PipelineError("configuration")
+    claimed = api({"action":"manual_claim","id":request_id})
+    if claimed.get("status")!="collecting":
+        return 1
+    try:
+        now=dt.datetime.now(dt.timezone.utc)
+        kind=claimed.get("kind")
+        if kind=="github-update":
+            start,end=source_date(claimed.get("periodStart","")),source_date(claimed.get("periodEnd",""))
+            if not start or not end:
+                raise PipelineError("configuration")
+            sources=github_candidates(now,(start.astimezone(IST),end.astimezone(IST)))
+        elif kind=="news":
+            sources=news_candidates(now)
+            if claimed.get("category"):
+                sources=[c for c in sources if c["categorySlug"]==claimed["category"]]
+        else:
+            raise PipelineError("configuration")
+        if not sources:
+            api({"action":"manual_fail","id":request_id,"reason":"no_fresh_source"})
+            print("No fresh source; no AI calls.")
+            return 0
+        reservation=api({"action":"manual_reserve","id":request_id,"candidates":sources[:16]})
+        if reservation.get("status")!="reserved":
+            print("Manual request ended:",reservation.get("status","unavailable"))
+            return 0
+        if reservation.get("mode")!="draft" or reservation.get("budget")!=DAILY_BUDGET or reservation.get("model")!=MODEL or reservation.get("maxCalls")!=MAX_CALLS:
+            raise PipelineError("configuration")
+        article=draft_and_verify(ai,reservation["candidate"])
+        result=api({"action":"manual_complete","id":request_id,"article":article})
+        if result.get("status")!="draft":
+            raise PipelineError("publication_failed")
+        print("Manual draft saved:",result["title"],"; article ID:",result["articleId"],"; AI calls:",ai.budget.calls,"; estimated neurons:",ai.budget.reserved)
+        photo=reservation.get("candidate",{}).get("photo")
+        if isinstance(photo,dict) and isinstance(photo.get("url"),str):
+            try:
+                url=photo["url"]
+                if urllib.parse.urlsplit(url).hostname=="static.pib.gov.in":
+                    cover=request(url,hosts={"static.pib.gov.in"},limit=450_000,timeout=10,accept="image/jpeg, image/png, image/webp")
+                    if cover:
+                        api({"action":"store_cover","id":request_id,"image":base64.b64encode(cover).decode("ascii")})
+            except PipelineError:
+                print("Optional cover storage unavailable; draft remains saved.")
+        return 0
+    except PipelineError as e:
+        try:api({"action":"manual_fail","id":request_id,"reason":e.code})
+        except PipelineError:pass
+        print("Manual job stopped safely:",e.code)
+        return 1
+
+def run(force=False,request_id=None):
     if os.environ.get("ORBYTE_AUTOMATION_ENABLED")!="true" or os.environ.get("ORBYTE_AI_FREE_ONLY")!="true":
         print("Automation not enabled; no external calls.")
         return 0
     now=dt.datetime.now(dt.timezone.utc)
-    if not force and not eligible(now):
+    if not force and not request_id and not eligible(now):
         print("Outside the overnight IST schedule window.")
         return 0
     origin=fixed_origin(os.environ.get("ORBYTE_PUBLIC_ORIGIN",""))
@@ -574,6 +628,8 @@ def run(force=False):
     def api(payload):
         return json_request(origin+"/api/automation/run",hosts={urllib.parse.urlsplit(origin).hostname},token=secret,
             payload=payload,phase="publication_failed",limit=100_000)
+    if request_id:
+        return manual_job(api,ai,request_id)
     preflight=api({"action":"reserve","candidates":[]})
     if preflight.get("status")!="no_fresh_source":
         print("No work: "+str(preflight.get("status","unavailable")))
@@ -624,9 +680,10 @@ def run(force=False):
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--manual",action="store_true",help="Skip time selection, not the daily lock or safety gates.")
+    parser.add_argument("--request-id",help="Run an explicitly queued, draft-only Content Studio request.")
     args=parser.parse_args()
     try:
-        sys.exit(run(args.manual))
+        sys.exit(run(args.manual,args.request_id))
     except PipelineError as error:
         print("Automation stopped safely: "+error.code)
         sys.exit(1)

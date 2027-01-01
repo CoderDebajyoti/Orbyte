@@ -460,5 +460,5 @@ export function getRelatedArticles(
 }
 
 export function hasArticleCover(article: Article): boolean {
-  return Boolean(article.coverImage && article.coverImage !== "none" && article.imageSourceType !== "editorial-illustration" && !article.coverImage.startsWith("/images/articles/"));
+  return /^\/editorial-cover\/[a-z0-9]+(?:-[a-z0-9]+)*(?:\?v=[^#]*)?$/.test(article.coverImage) || Boolean(article.coverImage && article.coverImage !== "none" && article.imageSourceType !== "editorial-illustration" && !article.coverImage.startsWith("/images/articles/"));
 }

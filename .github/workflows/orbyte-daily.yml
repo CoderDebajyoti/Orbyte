@@ -4,6 +4,11 @@ on:
     # 02:47 IST first, then hourly fallback through 06:47 IST.
     - cron: '17 21-23,0-1 * * *'
   workflow_dispatch:
+    inputs:
+      manual_request_id:
+        description: Optional queued Content Studio draft request ID
+        required: false
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -27,12 +32,15 @@ jobs:
           ORBYTE_AUTOMATION_SECRET: ${{ secrets.ORBYTE_AUTOMATION_SECRET }}
           CF_AI_ACCOUNT_ID: ${{ vars.CF_AI_ACCOUNT_ID }}
           CF_AI_TOKEN: ${{ secrets.CF_AI_TOKEN }}
+          ORBYTE_MANUAL_REQUEST_ID: ${{ inputs.manual_request_id }}
           GITHUB_TOKEN: ${{ github.token }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           ORBYTE_EMAIL_FROM: ${{ secrets.ORBYTE_EMAIL_FROM }}
           ORBYTE_EMAIL_TO: ${{ secrets.ORBYTE_EMAIL_TO }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+          if [ -n "$ORBYTE_MANUAL_REQUEST_ID" ]; then
+            python3 scripts/automation/daily.py --request-id "$ORBYTE_MANUAL_REQUEST_ID"
+          elif [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             python3 scripts/automation/daily.py --manual
           else
             python3 scripts/automation/daily.py

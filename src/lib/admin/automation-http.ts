@@ -1,5 +1,6 @@
 import { AutomationError, reserveAutomation, completeAutomation, failAutomation } from './automation.ts';
 import { constantTimeEqual } from '../auth/crypto.ts';
+import { claimManualGeneration, reserveManualGeneration, completeManualGeneration, failManualGeneration } from './manual-generation.ts';
 import { storeAutomatedCover } from '../social-cover-storage.ts';
 const MAX_BYTES=100_000;
 const MAX_COVER_REQUEST_BYTES=610_000;
@@ -27,6 +28,10 @@ export async function handleAutomation(request:Request,db:D1Database|null,secret
     if(size>MAX_BYTES && data.action!=='store_cover')return json({error:'body_too_large'},413);
     if(data.action==='reserve')return json(await reserveAutomation(db,data.candidates,now));
     if(typeof data.id!=='string'||!/^[-a-f0-9]{36}$/.test(data.id))return json({error:'invalid_run'},400);
+    if(data.action==='manual_claim')return json(await claimManualGeneration(db,data.id,now));
+    if(data.action==='manual_reserve')return json(await reserveManualGeneration(db,data.id,data.candidates,now));
+    if(data.action==='manual_complete')return json(await completeManualGeneration(db,data.id,data.article,now));
+    if(data.action==='manual_fail')return json(await failManualGeneration(db,data.id,data.reason,now));
     if(data.action==='complete')return json(await completeAutomation(db,data.id,data.article,now));
     if(data.action==='store_cover')return json(await storeAutomatedCover(db,data.id,data.image,now));
     if(data.action==='fail')return json(await failAutomation(db,data.id,data.reason,now));
