@@ -6,7 +6,7 @@ import { formatPublishedDisplay } from '../../lib/articles-repo.ts';
 import { COVER_OPTIONS, IMAGE_TYPES, MAX_SOURCES, type ArticleForm, type AdminArticle } from '../../lib/admin/articles.ts';
 interface Props { form:ArticleForm; article?:AdminArticle|null; error?:string|null; saved?:string|null }
 const {form,article,error,saved}=Astro.props;
-const rows = Array.from({length:MAX_SOURCES},(_,i)=>form.sources[i]??{title:'',publisher:'',url:''});
+const rows = Array.from({length:Math.min(MAX_SOURCES,Math.max(12,form.sources.length+3))},(_,i)=>form.sources[i]??{title:'',publisher:'',url:''});
 const editing=Boolean(article);
 const status=article?.row.status;
 ---

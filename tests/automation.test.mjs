@@ -192,3 +192,32 @@ test('verified automated PIB covers persist separately and serve directly; other
     assert.equal(decodeStoredCover('a'.repeat(600004)),null);
   }finally{sqlite.close();}
 });
+
+test('period digest stores every commit, groups project updates, rejects overlapping boundaries',async()=>{
+  const {db,sqlite}=database();
+  const friday=new Date('2027-01-01T01:54:00Z');
+  const refs=[
+    {title:'Orbyte: Add analytics dashboard',url:'https://github.com/CoderDebajyoti/Orbyte/commit/'+'b'.repeat(40),publishedAt:'2026-12-29T02:00:00.000Z'},
+    {title:'React-Portfolio: Fix project images',url:'https://github.com/CoderDebajyoti/React-Portfolio/commit/'+'c'.repeat(40),publishedAt:'2026-12-31T19:00:00.000Z'},
+  ];
+  const digest=commit({title:'Build digest: 2026-12-29 to 2027-01-01',url:refs[1].url,publishedAt:refs[1].publishedAt,periodStart:'2026-12-29T02:30:00+05:30',periodEnd:'2027-01-01T02:30:00+05:30',commits:refs,evidence:evidence+' Orbyte: Add analytics dashboard. React-Portfolio: Fix project images.'});
+  try{
+    await setAutomationMode(db,'draft');
+    const wrong={...digest,commits:[{...refs[0],publishedAt:'2026-12-28T20:59:59.000Z'},refs[1]]};
+    assert.equal((await reserveAutomation(db,[wrong],friday)).status,'no_fresh_source');
+    const endBoundary={...digest,commits:[refs[0],{...refs[1],publishedAt:'2026-12-31T21:00:00.000Z'}],publishedAt:'2026-12-31T21:00:00.000Z'};
+    assert.equal((await reserveAutomation(db,[endBoundary],friday)).status,'no_fresh_source');
+    const run=await reserveAutomation(db,[source(),digest],friday);
+    assert.equal(run.status,'reserved');assert.equal(run.candidate.commits.length,2);
+    const saved=await completeAutomation(db,run.id,valid,friday);
+    assert.equal(saved.title,digest.title);
+    const links=sqlite.prepare('SELECT url,published_at,verified FROM article_sources ORDER BY sort_order').all();
+    assert.deepEqual(links.map(r=>r.url),refs.map(r=>r.url));
+    assert.deepEqual(links.map(r=>r.published_at),refs.map(r=>r.publishedAt));
+    assert.ok(links.every(r=>r.verified===1));
+    const body=sqlite.prepare('SELECT sections_json FROM articles').get().sections_json;
+    assert.match(body,/Add analytics dashboard/);assert.match(body,/Fix project images/);
+    sqlite.prepare("UPDATE articles SET status='published',published_at=? WHERE id=?").run(friday.toISOString(),saved.articleId);
+    assert.equal((await getPublicActivity(db))[0].repository,'Multiple projects');
+  }finally{sqlite.close();}
+});

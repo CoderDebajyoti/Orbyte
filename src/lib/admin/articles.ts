@@ -2,7 +2,7 @@ import { TECHNOLOGY_CATEGORIES } from '../../data/site.ts';
 import { ARTICLE_SECTION_ORDER, type ArticleSections, type ImageSourceType } from '../../data/articles.ts';
 
 export const PAGE_SIZE = 25;
-export const MAX_SOURCES = 12;
+export const MAX_SOURCES = 40;
 export const MAX_FORM_BYTES = 180_000;
 export const COVER_OPTIONS = [
   'none', '/images/articles/featured-compute.svg', '/images/articles/ai-edge.svg',

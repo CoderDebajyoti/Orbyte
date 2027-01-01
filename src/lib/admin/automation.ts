@@ -1,6 +1,6 @@
 import { TECHNOLOGY_CATEGORIES } from '../../data/site.ts';
 import { ARTICLE_SECTION_ORDER } from '../../data/articles.ts';
-import { emptyForm, prepareAdminArticleSave, type ArticleForm } from './articles.ts';
+import { emptyForm, prepareAdminArticleSave, MAX_SOURCES, type ArticleForm } from './articles.ts';
 
 export const DAILY_NEURONS = 1000;
 export const MAX_AI_CALLS = 2;
@@ -8,7 +8,8 @@ export const MODEL = '@cf/google/gemma-4-26b-a4b-it';
 export type AutomationMode = 'off'|'draft'|'publish';
 type Kind = 'news'|'github-update';
 type OfficialCover = { url:string; alt:string };
-type Candidate = { photo?:OfficialCover; kind:Kind; title:string; publisher:string; url:string; publishedAt:string; region:'India'|'Global'; categorySlug:string; evidence:string };
+type CommitRef = { title:string; url:string; publishedAt:string };
+type Candidate = { commits?:CommitRef[]; periodStart?:string; periodEnd?:string; photo?:OfficialCover; kind:Kind; title:string; publisher:string; url:string; publishedAt:string; region:'India'|'Global'; categorySlug:string; evidence:string };
 type Run = {
   id:string; day_ist:string; day_utc:string; week_ist:string; kind:Kind; mode:'draft'|'publish';
   status:string; source_url:string; title_key:string; candidate_json:string; reserved_neurons:number;
@@ -78,9 +79,29 @@ function candidate(value:unknown,now:Date):Candidate{
   if(!Number.isFinite(age)||age< -300000||age>maxAge*3600000)return fail('stale_source');
   const categorySlug=text(value.categorySlug,80);
   if(!TECHNOLOGY_CATEGORIES.some(c=>c.slug===categorySlug))return fail('invalid_category');
+  let digest:Pick<Candidate,'commits'|'periodStart'|'periodEnd'>={};
+  if(value.commits!==undefined){
+    if(kind!=='github-update'||!Array.isArray(value.commits)||value.commits.length<1||value.commits.length>MAX_SOURCES)return fail('invalid_candidate');
+    const local=new Date(now.getTime()+330*60000), weekday=local.getUTCDay();
+    if(weekday!==2&&weekday!==5)return fail('invalid_candidate');
+    local.setUTCHours(2,30,0,0);
+    const end=local.getTime()-330*60000,start=end-(weekday===2?4:3)*86400000;
+    if(Date.parse(text(value.periodStart,40))!==start||Date.parse(text(value.periodEnd,40))!==end||now.getTime()<end)return fail('invalid_candidate');
+    const commits:CommitRef[]=value.commits.map((r)=>{
+      if(!isObject(r))return fail('invalid_candidate');
+      const t=Date.parse(text(r.publishedAt,40));
+      if(!Number.isFinite(t)||t<start||t>=end)return fail('stale_source');
+      return {title:clean(text(r.title,200,8)),url:normalizeSource(text(r.url,2048),kind),publishedAt:new Date(t).toISOString()};
+    });
+    if(new Set(commits.map(c=>c.url)).size!==commits.length||!commits.some(c=>c.url===url&&Date.parse(c.publishedAt)===dt.getTime()))return fail('invalid_candidate');
+    if(dt.getTime()!==Math.max(...commits.map(c=>Date.parse(c.publishedAt))))return fail('invalid_candidate');
+    const day=(t:number)=>new Date(t+330*60000).toISOString().slice(0,10);
+    if(title!=='Build digest: '+day(start)+' to '+day(end))return fail('invalid_candidate');
+    digest={commits,periodStart:new Date(start).toISOString(),periodEnd:new Date(end).toISOString()};
+  }
   const host=new URL(url).hostname;
   const region=kind==='github-update'||host.endsWith('pib.gov.in')?'India':'Global';
-  return {photo:host.endsWith('pib.gov.in')&&kind==='news'?pibCover(value.photo):undefined,kind,title,url,publisher:kind==='github-update'?'GitHub':HOSTS[host],publishedAt:dt.toISOString(),region,categorySlug,evidence:clean(text(value.evidence,4500,160))};
+  return {...digest,photo:host.endsWith('pib.gov.in')&&kind==='news'?pibCover(value.photo):undefined,kind,title,url,publisher:kind==='github-update'?'GitHub':HOSTS[host],publishedAt:dt.toISOString(),region,categorySlug,evidence:clean(text(value.evidence,digest.commits?7800:4500,160))};
 }
 export async function getAutomationMode(db:D1Database):Promise<AutomationMode>{
   const row=await db.prepare('SELECT mode FROM automation_settings WHERE id=1').first<{mode:AutomationMode}>();
@@ -132,8 +153,8 @@ export async function reserveAutomation(db:D1Database,raw:unknown,now=new Date()
 }
 export function validatedArticle(raw:unknown,c:Candidate,day:string):ArticleForm{
   if(!isObject(raw)||raw.verified!==true||!Array.isArray(raw.paragraphs)||raw.paragraphs.length<2||raw.paragraphs.length>5)return fail('verification_failed');
-  const title=text(raw.title,160,12),excerpt=text(raw.summary,500,35);
-  if(excerpt.split(/\s+/u).length>50||/https?:\/\//i.test(title+' '+excerpt))return fail('verification_failed');
+  const generatedTitle=text(raw.title,160,12),title=c.commits?c.title:generatedTitle,excerpt=text(raw.summary,500,35);
+  if(excerpt.split(/\s+/u).length>50||/https?:\/\//i.test(generatedTitle+' '+excerpt))return fail('verification_failed');
   const sections:Record<string,string>={};
   for(const p of raw.paragraphs){
     if(!isObject(p))return fail('verification_failed');
@@ -144,8 +165,19 @@ export function validatedArticle(raw:unknown,c:Candidate,day:string):ArticleForm
     sections[section]=[sections[section],prose].filter(Boolean).join('\n\n');
   }
   if(c.publisher==='arXiv (preprint)'&&!/preprint/i.test(title+' '+excerpt+' '+Object.values(sections).join(' ')))return fail('verification_failed');
+  if(c.commits){
+    // Every verified public commit is retained even if the AI summary is selective.
+    const byRepo=new Map<string,string[]>();
+    for(const commit of c.commits){
+      const repo=new URL(commit.url).pathname.split('/')[2];
+      const message=commit.title.startsWith(repo+': ')?commit.title.slice(repo.length+2):commit.title;
+      const items=byRepo.get(repo)??[];items.push('- '+message);byRepo.set(repo,items);
+    }
+    const listing=[...byRepo].map(([repo,items])=>repo+'\n'+items.join('\n')).join('\n\n');
+    sections.technicalExplanation=[sections.technicalExplanation,'Public commit log (commit messages, grouped by project):',listing].filter(Boolean).join('\n\n');
+  }
   const slugPart=title.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,80).replace(/-+$/,'')||'dispatch';
-  return {...emptyForm(),title,slug:'daily-'+day+'-'+slugPart,excerpt,kind:c.kind,categorySlug:c.categorySlug,region:c.region,coverImage:c.photo?.url??'none',coverAlt:c.photo?.alt??'No cover image',imageType:c.photo?'official':'',imageAttribution:c.photo?'Image: Press Information Bureau (original release)':'',aiAssisted:true,sections,sources:[{title:c.title,publisher:c.publisher,url:c.url}]};
+  return {...emptyForm(),title,slug:'daily-'+day+'-'+slugPart,excerpt,kind:c.kind,categorySlug:c.categorySlug,region:c.region,coverImage:c.photo?.url??'none',coverAlt:c.photo?.alt??'No cover image',imageType:c.photo?'official':'',imageAttribution:c.photo?'Image: Press Information Bureau (original release)':'',aiAssisted:true,sections,sources:c.commits?c.commits.map(ref=>({title:ref.title,publisher:"GitHub",url:ref.url})):[{title:c.title,publisher:c.publisher,url:c.url}]};
 }
 export async function completeAutomation(db:D1Database,id:string,raw:unknown,now=new Date()){
   const run=await db.prepare('SELECT * FROM automation_runs WHERE id=?').bind(id).first<Run>();
@@ -164,7 +196,8 @@ export async function completeAutomation(db:D1Database,id:string,raw:unknown,now
     "UPDATE automation_runs SET status=CASE WHEN status='reserved' AND (SELECT mode FROM automation_settings WHERE id=1)=? "+
     "AND NOT EXISTS (SELECT 1 FROM article_sources WHERE url=? AND article_id<>?) THEN ? ELSE 'invalid' END, article_id=?,finished_at=?,error_code=NULL WHERE id=?"
   ).bind(mode,c.url,save.articleId,status,save.articleId,now.toISOString(),id);
-  const sourceDate=db.prepare('UPDATE article_sources SET published_at=?, verified=1 WHERE article_id=? AND url=?').bind(c.publishedAt,save.articleId,c.url);
+  const refs=c.commits??[{url:c.url,publishedAt:c.publishedAt}];
+  const sourceDate=db.prepare("UPDATE article_sources SET published_at=(SELECT json_extract(value,'$.publishedAt') FROM json_each(?) WHERE json_extract(value,'$.url')=article_sources.url), verified=1 WHERE article_id=? AND url IN (SELECT json_extract(value,'$.url') FROM json_each(?))").bind(JSON.stringify(refs),save.articleId,JSON.stringify(refs));
   const results=await db.batch([...save.statements,sourceDate,guard]);
   if(results.some(r=>!r.success)||Number(results.at(-1)?.meta?.changes)!==1)return fail('publication_failed',409);
   return {status,articleId:save.articleId,slug:form.slug,title:form.title};

@@ -121,7 +121,7 @@ class AutomationTests(unittest.TestCase):
         code_sha="a"*40
         doc_sha="b"*40
         def commit(sha,msg):
-            return {"sha":sha,"author":{"login":daily.OWNER},"commit":{"message":msg,"committer":{"date":"2026-12-29T07:00:00Z"}}}
+            return {"sha":sha,"author":{"login":daily.OWNER},"commit":{"message":msg,"committer":{"date":"2026-12-28T07:00:00Z"}}}
         code=commit(code_sha,"Implement article sharing controls")
         docs=commit(doc_sha,"Update README")
         def api(path):
@@ -141,6 +141,34 @@ class AutomationTests(unittest.TestCase):
             return api(path)
         with patch.object(daily,"github_json",side_effect=docs_only):
             self.assertEqual(daily.github_candidates(NOW),[])
+
+    def test_digest_nonoverlapping_windows_and_all_projects(self):
+        friday=dt.datetime(2027,1,1,1,54,tzinfo=dt.timezone.utc)
+        tuesday=dt.datetime(2027,1,5,1,54,tzinfo=dt.timezone.utc)
+        start,end=daily.commit_window(friday)
+        self.assertEqual(start.isoformat(),"2026-12-29T02:30:00+05:30")
+        self.assertEqual(end,daily.commit_window(tuesday)[0])
+        self.assertEqual(daily.commit_window(tuesday)[1].isoformat(),"2027-01-05T02:30:00+05:30")
+        self.assertIsNone(daily.commit_window(friday-dt.timedelta(days=1)))
+        def item(ch,message,when):
+            return {"sha":ch*40,"author":{"login":daily.OWNER},"commit":{"message":message,"committer":{"date":when.isoformat()}}}
+        def api(path):
+            if path.startswith("/users/"):
+                return [{"name":"Orbyte","private":False},{"name":"React-Portfolio","private":False},{"name":"private","private":True}]
+            if "/commits?" in path:
+                if "/Orbyte/" in path: return [item("a","Add article analytics dashboard",start),item("b","Fix public news metadata",end-dt.timedelta(seconds=1)),item("c","Add excluded boundary change",end)]
+                if "/React-Portfolio/" in path: return [item("d","Update portfolio project images",start+dt.timedelta(hours=1))]
+                raise AssertionError(path)
+            return {"files":[{"filename":"src/index.ts"}]}
+        with patch.object(daily,"github_json",side_effect=api):
+            result=daily.github_candidates(friday)
+        self.assertEqual(len(result),1)
+        self.assertEqual(len(result[0]["commits"]),3)
+        self.assertIn("Orbyte",result[0]["evidence"])
+        self.assertIn("React-Portfolio",result[0]["evidence"])
+        self.assertIn("Fix public news metadata",result[0]["evidence"])
+        self.assertNotIn("excluded boundary",result[0]["evidence"])
+        self.assertEqual(result[0]["periodEnd"],end.isoformat())
 
     def test_automated_photo_storage_is_optional_after_save(self):
         env={"ORBYTE_AUTOMATION_ENABLED":"true","ORBYTE_AI_FREE_ONLY":"true","ORBYTE_PUBLIC_ORIGIN":"https://orbyte.example.org","ORBYTE_AUTOMATION_SECRET":"s"*43,"CF_AI_ACCOUNT_ID":"a"*32,"CF_AI_TOKEN":"fake-token"}
