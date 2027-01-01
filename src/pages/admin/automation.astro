@@ -60,7 +60,7 @@ try{
       {Astro.url.searchParams.has('manual')&&Astro.url.searchParams.get('manual')!=='queued'&&<p class="admin-alert">Manual request could not start: {Astro.url.searchParams.get('manual')}.</p>}
       <form method="post" class="mode">
         <input type="hidden" name="action" value="manual"/>
-        <label>Tech category <select name="category"><option value="">Any priority topic</option>{TECHNOLOGY_CATEGORIES.map(c=><option value={c.slug}>{c.name}</option>)}</select></label>
+        <label class="category-field">Tech category <select name="category"><option value="">Any priority topic</option>{TECHNOLOGY_CATEGORIES.map(c=><option value={c.slug}>{c.name}</option>)}</select></label>
         <button class="primary" type="submit" name="kind" value="news" disabled={!manualReady}>Generate Tech Article</button>
         <button type="submit" name="kind" value="github-update" disabled={!manualReady}>Generate Build Digest</button>
       </form>
@@ -76,4 +76,11 @@ try{
 .stats small,.stats strong{display:block}.stats small{color:var(--color-ink-secondary);font-size:.78rem}.stats strong{font-size:1.25rem;font-weight:600;margin-top:.4rem}
 .mode{display:grid;gap:1rem;margin-bottom:2rem;max-width:54rem}.mode button{justify-self:start}.mode label{display:flex;gap:.65rem;align-items:center}
 .history{overflow:auto}.run{display:grid;grid-template-columns:9rem 10rem 8rem 9rem 1fr;min-width:48rem;padding:1rem 0;border-bottom:1px solid var(--color-border);gap:.5rem;font-size:.9rem}.commit{color:#225c9c}
+.mode .category-field{display:flex;flex-wrap:wrap;gap:.65rem 1rem;align-items:center;font-size:.9rem;font-weight:550;color:var(--color-ink-secondary)}
+.category-field select{min-width:0;width:min(100%,20rem);min-height:44px;padding:.65rem 2.5rem .65rem .85rem;border:1px solid var(--color-border-strong);border-radius:.25rem;background-color:var(--color-surface);color:var(--color-ink);font:inherit;font-weight:400;cursor:pointer;appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Cpath d='m5 7 5 5 5-5' stroke='%23141413' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right .8rem center;background-size:1rem;transition:border-color .18s ease,background-color .18s ease}
+.category-field select:hover{border-color:var(--color-accent);background-color:var(--color-surface-muted)}
+.category-field select:focus-visible{outline:2px solid var(--color-accent);outline-offset:3px}
+@media(max-width:540px){.mode .category-field{align-items:stretch;flex-direction:column}.category-field select{width:100%}}
+@media(forced-colors:active){.category-field select{appearance:auto;background-image:none}}
+@media(prefers-reduced-motion:reduce){.category-field select{transition:none}}
 </style>
