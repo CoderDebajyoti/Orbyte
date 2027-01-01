@@ -21,7 +21,14 @@ test('original cover is deterministic, bounded and escaped',()=>{
  assert.doesNotMatch(svg,/<script>|<image|<foreignObject|href=/);
  assert.match(svg,/&lt;script&gt;/);
  assert.equal(svg,renderGeneratedCover('<script>alert(1)</script>& title','software-engineering','2027-01-01'));
- assert.ok(renderGeneratedCover('x'.repeat(10000),'x'.repeat(10000),'bad').length<5000);
+ assert.ok(renderGeneratedCover('x'.repeat(10000),'x'.repeat(10000),'bad').length<8500);
+});
+test('category motifs provide distinct bounded visual art',()=>{
+ const ai=renderGeneratedCover('Headline','ai-machine-learning','2027-01-01');
+ const software=renderGeneratedCover('Headline','software-engineering','2027-01-01');
+ const cyber=renderGeneratedCover('Headline','cybersecurity','2027-01-01');
+ assert.match(ai,/translate\(806 194\)/);assert.match(ai,/M68 117L156 91/);
+ assert.match(software,/M94 105L201 77/);assert.match(cyber,/M165 94L232 118/);
 });
 test('social metadata retains a platform-compatible raster fallback for generated SVG',()=>{
  const m=socialMetadata(new URL('https://example.com/articles/hello'),undefined,'/editorial-cover/hello','Editorial visual');
@@ -35,7 +42,7 @@ test('same generated PNG stored, served, and visible in social metadata; title e
  function statement(sql,args=[]){return {bind(...a){return statement(sql,a.map(x=>x instanceof ArrayBuffer?new Uint8Array(x):x))},async first(){return sqlite.prepare(sql).get(...args)??null},async run(){return {success:true,meta:{changes:Number(sqlite.prepare(sql).run(...args).changes)}}}}}
  const db={prepare:statement};
  const spec=await generatedCoverSpec(db,'a');
- assert.equal(spec.date,'2027-01-01');
+ assert.equal(spec.date,'2027-01-01');assert.match(spec.key,/^generated:v2:/);
  const render=spawnSync(process.execPath,['--experimental-strip-types','scripts/render-editorial-cover.mjs'],{input:JSON.stringify(spec),encoding:'utf8',timeout:20000,maxBuffer:600000});
  assert.equal(render.status,0,render.stderr);
  const bytes=Buffer.from(render.stdout,'base64');

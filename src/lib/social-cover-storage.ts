@@ -36,7 +36,7 @@ function generatedPng(bytes:Uint8Array):boolean {
     String.fromCharCode(...bytes.slice(-8,-4))==='IEND';
 }
 export async function generatedCoverAvailable(db:D1Database|null,articleId:string,key:string):Promise<boolean>{
-  if(!db||!key.startsWith('generated:v1:'))return false;
+  if(!db||!key.startsWith('generated:v2:'))return false;
   try{
     return Boolean(await db.prepare("SELECT article_id FROM article_social_covers WHERE article_id=? AND source_url=? AND mime_type='image/png'").bind(articleId,key).first());
   }catch{return false}
@@ -65,13 +65,13 @@ export async function storeAutomatedCover(db:D1Database, id:string, value:unknow
   return {status:Number(result.meta?.changes)===1?'cover_stored':'unchanged'};
 }
 export async function storedCoverResponse(db:D1Database|null, articleId:string, source:string):Promise<Response|null> {
-  if(!db||(!officialPibCover(source)&&!source.startsWith('generated:v1:'))) return null;
+  if(!db||(!officialPibCover(source)&&!source.startsWith('generated:v2:'))) return null;
   try {
     const row=await db.prepare("SELECT mime_type,image_bytes FROM article_social_covers WHERE article_id=? AND source_url=?").bind(articleId,source).first<{mime_type:string;image_bytes:unknown}>();
     if(!row) return null;
     const raw=row.image_bytes;
     const bytes=raw instanceof ArrayBuffer?new Uint8Array(raw):ArrayBuffer.isView(raw)?new Uint8Array(raw.buffer,raw.byteOffset,raw.byteLength):Array.isArray(raw)?Uint8Array.from(raw):null;
-    if(!bytes||bytes.length>MAX_STORED_COVER_BYTES||media(bytes)!==row.mime_type||(source.startsWith('generated:v1:')&&!generatedPng(bytes))) return null;
+    if(!bytes||bytes.length>MAX_STORED_COVER_BYTES||media(bytes)!==row.mime_type||(source.startsWith('generated:v2:')&&!generatedPng(bytes))) return null;
     const buffer=new ArrayBuffer(bytes.byteLength);
     new Uint8Array(buffer).set(bytes);
     return new Response(buffer,{headers:{'Content-Type':row.mime_type,'Cache-Control':'public, max-age=3600, s-maxage=86400','X-Content-Type-Options':'nosniff'}});
