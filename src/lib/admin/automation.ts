@@ -3,7 +3,35 @@ import { TECHNOLOGY_CATEGORIES } from '../../data/site.ts';
 import { ARTICLE_SECTION_ORDER } from '../../data/articles.ts';
 import { emptyForm, prepareAdminArticleSave, MAX_SOURCES, type ArticleForm } from './articles.ts';
 
-export const DAILY_NEURONS = 1000;
+// Reserve conservatively per attempt, retaining half of the 10,000 free daily
+// allowance for other account usage. Limits count failed attempts as well.
+export const DAILY_NEURONS = 900;
+export const MAX_DAILY_RESERVED_NEURONS = 4500;
+export const MAX_DAILY_ATTEMPTS = Math.floor(MAX_DAILY_RESERVED_NEURONS / DAILY_NEURONS);
+// A UTC quota day can intersect two IST days. Leave additional headroom.
+export const MAX_UTC_RESERVED_NEURONS = 9000;
+export const MAX_UTC_ATTEMPTS = Math.floor(MAX_UTC_RESERVED_NEURONS / DAILY_NEURONS);
+export function quotaCount(column:'day_ist'|'day_utc', includeManual=true){
+  return "(SELECT COUNT(*) FROM automation_runs WHERE "+column+"=?)"+(includeManual?"+(SELECT COUNT(*) FROM manual_generation_runs WHERE "+column+"=?)":"");
+}
+function quotaReserved(column:'day_ist'|'day_utc',includeManual=true){
+  return "(SELECT COALESCE(SUM(reserved_neurons),0) FROM automation_runs WHERE "+column+"=?)"+(includeManual?"+(SELECT COALESCE(SUM(reserved_neurons),0) FROM manual_generation_runs WHERE "+column+"=?)":"");
+}
+export function quotaWhere(includeManual=true){
+  return "("+quotaCount('day_ist',includeManual)+")<? AND ("+quotaCount('day_utc',includeManual)+")<? AND ("+quotaReserved('day_ist',includeManual)+")+?<=? AND ("+quotaReserved('day_utc',includeManual)+")+?<=?";
+}
+export function quotaArgs(keys:{day:string;utc:string},includeManual=true,reservation=DAILY_NEURONS){
+  const ist=[keys.day,...(includeManual?[keys.day]:[])],utc=[keys.utc,...(includeManual?[keys.utc]:[])];
+  return [...ist,MAX_DAILY_ATTEMPTS,...utc,MAX_UTC_ATTEMPTS,...ist,reservation,MAX_DAILY_RESERVED_NEURONS,...utc,reservation,MAX_UTC_RESERVED_NEURONS];
+}
+// Jan 1 was already reported through 02:30 IST. Keep that boundary for the
+// Jan 5 transition, then use midnight consistently for future digests.
+export function digestCutoff(localDay:Date){
+  const day=new Date(localDay);
+  day.setUTCHours(0,0,0,0);
+  if(day.toISOString().slice(0,10)<'2027-01-05')day.setUTCHours(2,30,0,0);
+  return day.getTime()-330*60000;
+}
 export const MAX_AI_CALLS = 2;
 export const MODEL = '@cf/google/gemma-4-26b-a4b-it';
 export type AutomationMode = 'off'|'draft'|'publish';
@@ -85,8 +113,8 @@ export function candidate(value:unknown,now:Date,manualWindow?:{start:number;end
     if(kind!=='github-update'||!Array.isArray(value.commits)||value.commits.length<1||value.commits.length>MAX_SOURCES)return fail('invalid_candidate');
     const local=new Date(now.getTime()+330*60000), weekday=local.getUTCDay();
     if(!manualWindow&&weekday!==2&&weekday!==5)return fail('invalid_candidate');
-    local.setUTCHours(2,30,0,0);
-    const end=manualWindow?.end??local.getTime()-330*60000,start=manualWindow?.start??end-(weekday===2?4:3)*86400000;
+    const previous=new Date(local);previous.setUTCDate(previous.getUTCDate()-(weekday===2?4:3));
+    const end=manualWindow?.end??digestCutoff(local),start=manualWindow?.start??digestCutoff(previous);
     if(Date.parse(text(value.periodStart,40))!==start||Date.parse(text(value.periodEnd,40))!==end||now.getTime()<end)return fail('invalid_candidate');
     const commits:CommitRef[]=value.commits.map((r)=>{
       if(!isObject(r))return fail('invalid_candidate');
@@ -127,12 +155,11 @@ export async function reserveAutomation(db:D1Database,raw:unknown,now=new Date()
   const mode=await getAutomationMode(db);
   if(mode==='off')return {status:'disabled'} as const;
   const keys=clockKeys(now);
-  if(await db.prepare('SELECT id FROM automation_runs WHERE day_ist=? OR day_utc=? LIMIT 1').bind(keys.day,keys.utc).first())return {status:'already_attempted'} as const;
+  if(await db.prepare('SELECT id FROM automation_runs WHERE day_ist=? LIMIT 1').bind(keys.day).first())return {status:'already_attempted'} as const;
   const manualTable=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='manual_generation_runs'").first();
-  if(manualTable){
-    const count=await db.prepare('SELECT COUNT(*) n FROM manual_generation_runs WHERE day_ist=? OR day_utc=?').bind(keys.day,keys.utc).first<{n:number}>();
-    if(Number(count?.n)>=3)return {status:'daily_limit'} as const;
-  }
+  const includeManual=Boolean(manualTable);
+  const allowed=await db.prepare("SELECT 1 AS ok WHERE "+quotaWhere(includeManual)).bind(...quotaArgs(keys,includeManual)).first();
+  if(!allowed)return {status:'daily_limit'} as const;
   if(!Array.isArray(raw)||raw.length>16)return fail('invalid_candidates');
   const candidates:Candidate[]=[];
   for(const v of raw){try{candidates.push(candidate(v,now));}catch(e){if(!(e instanceof AutomationError))throw e;}}
@@ -151,8 +178,8 @@ export async function reserveAutomation(db:D1Database,raw:unknown,now=new Date()
       "SELECT ?,?,?,?,?,?,'reserved',?,?,?,?,? WHERE (SELECT mode FROM automation_settings WHERE id=1)=? "+
       "AND NOT EXISTS (SELECT 1 FROM article_sources WHERE url=?) "+
       "AND NOT EXISTS (SELECT 1 FROM automation_runs WHERE (source_url=? OR title_key=?) AND status IN ('reserved','draft','published')) "+
-      "AND (?!='github-update' OR (SELECT COUNT(*) FROM automation_runs WHERE week_ist=? AND kind='github-update' AND status!='failed')<2)" + (manualTable?" AND (SELECT COUNT(*) FROM manual_generation_runs WHERE day_ist=? OR day_utc=?)<3":"")
-    ).bind(id,keys.day,keys.utc,keys.week,c.kind,mode,c.url,title,JSON.stringify(c),DAILY_NEURONS,now.toISOString(),mode,c.url,c.url,title,c.kind,keys.week,...(manualTable?[keys.day,keys.utc]:[])).run();
+      "AND (?!='github-update' OR (SELECT COUNT(*) FROM automation_runs WHERE week_ist=? AND kind='github-update' AND status!='failed')<2)" + " AND "+quotaWhere(includeManual)
+    ).bind(id,keys.day,keys.utc,keys.week,c.kind,mode,c.url,title,JSON.stringify(c),DAILY_NEURONS,now.toISOString(),mode,c.url,c.url,title,c.kind,keys.week,...quotaArgs(keys,includeManual)).run();
     if(Number(result.meta?.changes)===1)return {status:'reserved',id,mode,candidate:c,budget:DAILY_NEURONS,model:MODEL,maxCalls:MAX_AI_CALLS} as const;
   }
   return {status:'no_fresh_source',mode} as const;

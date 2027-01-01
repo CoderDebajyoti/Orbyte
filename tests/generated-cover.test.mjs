@@ -37,7 +37,7 @@ test('social metadata retains a platform-compatible raster fallback for generate
 test('same generated PNG stored, served, and visible in social metadata; title edits invalidate',async()=>{
  const sqlite=new DatabaseSync(':memory:');
  try{
- for(const name of ['0001_initial_schema.sql','0002_article_kind.sql','0003_automation.sql','0005_social_covers.sql','0006_manual_generation.sql'])sqlite.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
+ for(const name of ['0001_initial_schema.sql','0002_article_kind.sql','0003_automation.sql','0005_social_covers.sql','0006_manual_generation.sql','0007_ist_schedule_quota.sql'])sqlite.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
  sqlite.exec("INSERT INTO articles(id,slug,title,excerpt,category_slug,category_name,cover_image,cover_alt,created_at) VALUES('a','article','Build update','Summary','software-engineering','Software Engineering','generated','Editorial graphic','2027-01-01T01:00:00Z'); INSERT INTO manual_generation_runs(id,day_ist,day_utc,kind,status,reserved_neurons,requested_at,candidate_json,article_id) VALUES('run','2027-01-01','2027-01-01','github-update','draft',0,'2027-01-01T01:00:00Z','{}','a')");
  function statement(sql,args=[]){return {bind(...a){return statement(sql,a.map(x=>x instanceof ArrayBuffer?new Uint8Array(x):x))},async first(){return sqlite.prepare(sql).get(...args)??null},async run(){return {success:true,meta:{changes:Number(sqlite.prepare(sql).run(...args).changes)}}}}}
  const db={prepare:statement};

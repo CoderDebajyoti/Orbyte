@@ -3,7 +3,7 @@ import AdminLayout from '../../../layouts/AdminLayout.astro';
 import AdminBreadcrumb from '../../../components/admin/AdminBreadcrumb.astro';
 import { getD1Database } from '../../../lib/db.ts';
 import { formatPublishedDisplay } from '../../../lib/articles-repo.ts';
-import { listAdminArticles, PAGE_SIZE, type ArticleStatus, type PublicationSort } from '../../../lib/admin/articles.ts';
+import { listAdminArticles, deleteArchivedArticle, readEditorRequest, ArticleValidationError, PAGE_SIZE, type ArticleStatus, type PublicationSort } from '../../../lib/admin/articles.ts';
 export const prerender=false;
 if(!Astro.locals.adminSession)return Astro.redirect('/admin/login',302);
 const db=getD1Database();
@@ -13,6 +13,23 @@ const sort:PublicationSort=Astro.url.searchParams.get('sort')==='oldest'?'oldest
 const page=Number.parseInt(Astro.url.searchParams.get('page')??'1',10);
 let result:Awaited<ReturnType<typeof listAdminArticles>>={rows:[],total:0,page:1};
 let error=false;
+let deleteError:string|null=null;
+if(Astro.request.method==='POST'){
+  try{
+    if(!db)throw new Error();
+    const form=await readEditorRequest(Astro.request);
+    const id=form.get('article_id');
+    if(form.get('intent')!=='delete-archived'||typeof id!=='string')throw new ArticleValidationError('Invalid delete request.');
+    await deleteArchivedArticle(db,id);
+    return Astro.redirect('/admin/articles?'+new URLSearchParams({status:filter,sort,deleted:'1'}).toString(),303);
+  }catch(e){
+    Astro.response.status=e instanceof ArticleValidationError?e.status:503;
+    deleteError=e instanceof ArticleValidationError?e.message:'Article could not be deleted. Please try again.';
+  }
+}else if(Astro.request.method!=='GET'&&Astro.request.method!=='HEAD'){
+  return new Response('Method not allowed.',{status:405,headers:{Allow:'GET, HEAD, POST'}});
+}
+const deleted=Astro.request.method==='GET'&&Astro.url.searchParams.get('deleted')==='1';
 try{if(!db)throw new Error();result=await listAdminArticles(db,filter,page,sort);}catch{error=true;Astro.response.status=503;}
 const pages=Math.max(1,Math.ceil(result.total/PAGE_SIZE));
 const sortHref=(order:PublicationSort)=>'/admin/articles?'+new URLSearchParams({status:filter,sort:order}).toString();
@@ -23,6 +40,8 @@ const href=(p:number)=>'/admin/articles?'+new URLSearchParams({status:filter,sor
   <form method="get" class="filter"><input type="hidden" name="sort" value={sort}/><label for="status">Status</label><select id="status" name="status">
     {['all','draft','published','archived'].map(s=><option value={s} selected={filter===s}>{s==='all'?'All articles':s}</option>)}
   </select><button>Filter</button></form>
+  {deleteError&&<p class="admin-alert" role="alert">{deleteError}</p>}
+  {deleted&&!deleteError&&<p class="admin-success" role="status">Archived article permanently deleted.</p>}
   {error ? <p class="admin-alert" role="alert">Articles could not be loaded. Please try again.</p> : <>
     <p class="muted">{result.total} articles · page {result.page} of {pages}</p>
     {result.rows.length===0 ? <p>No matching articles. <a href="/admin/articles/new">Create an article</a>.</p> :
@@ -39,7 +58,7 @@ const href=(p:number)=>'/admin/articles?'+new URLSearchParams({status:filter,sor
                 <td><span class={'badge '+row.status}>{row.status}</span></td>
                 <td><span class="category" title={row.category_name}>{row.category_name}</span></td>
                 <td>{published ? <time datetime={row.published_at!}>{published.displayDate} &middot; {published.displayTime.replace(/ IST$/,'')}</time> : <span class="muted">Not yet published</span>}</td>
-                <td><div class="actions"><a href={editUrl}>Edit</a>{row.status==='published'&& <><a href={'/articles/'+row.slug} target="_blank" rel="noopener noreferrer">View &#8599;</a><a href={editUrl+'#sharing'}>Share</a></>}</div></td>
+                <td><div class="actions"><a href={editUrl}>Edit</a>{row.status==='archived'&&<button type="button" class="delete-link" data-delete-id={row.id} data-delete-title={row.title} aria-label={'Delete '+row.title}>Delete</button>}{row.status==='published'&& <><a href={'/articles/'+row.slug} target="_blank" rel="noopener noreferrer">View &#8599;</a><a href={editUrl+'#sharing'}>Share</a></>}</div></td>
               </tr>;
             })}
           </tbody>
@@ -47,7 +66,32 @@ const href=(p:number)=>'/admin/articles?'+new URLSearchParams({status:filter,sor
       </div>}
     <nav class="pagination" aria-label="Pages">{result.page>1&&<a href={href(result.page-1)}>← Previous</a>}{result.page<pages&&<a href={href(result.page+1)}>Next →</a>}</nav>
   </>}
+  <dialog id="archive-delete-dialog" class="delete-dialog" aria-labelledby="delete-dialog-title" aria-describedby="delete-dialog-description">
+    <h2 id="delete-dialog-title">Permanently delete article?</h2>
+    <p id="delete-dialog-description">You are about to permanently delete <strong id="delete-article-title"></strong>. This removes the article, sources and stored cover. This action cannot be undone.</p>
+    <form method="post" class="delete-actions">
+      <input type="hidden" name="article_id" id="delete-article-id"/>
+      <button type="button" id="cancel-article-delete" autofocus>Cancel</button>
+      <button type="submit" name="intent" value="delete-archived" class="delete-confirm">Delete</button>
+    </form>
+  </dialog>
 </AdminLayout>
+<script>
+  const dialog=document.querySelector<HTMLDialogElement>('#archive-delete-dialog');
+  const id=document.querySelector<HTMLInputElement>('#delete-article-id');
+  const title=document.querySelector<HTMLElement>('#delete-article-title');
+  if(dialog&&id&&title){
+    document.querySelectorAll<HTMLButtonElement>('[data-delete-id]').forEach(button=>{
+      button.addEventListener('click',()=>{
+        id.value=button.dataset.deleteId??'';
+        title.textContent=button.dataset.deleteTitle??'';
+        if(id.value)dialog.showModal();
+      });
+    });
+    document.querySelector('#cancel-article-delete')?.addEventListener('click',()=>dialog.close());
+    dialog.addEventListener('close',()=>{id.value='';title.textContent='';});
+  }
+</script>
 <style>
   .heading{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:1rem}
   .filter{display:flex;align-items:center;gap:.75rem;margin:1.75rem 0}
@@ -78,6 +122,13 @@ const href=(p:number)=>'/admin/articles?'+new URLSearchParams({status:filter,sor
   .actions{display:flex;align-items:center;gap:.65rem;white-space:nowrap}
   .actions a{white-space:nowrap;font-weight:500;text-decoration:none}
   .actions a:hover{text-decoration:underline}
+  .actions .delete-link{color:#a23831;border:0;padding:0;font-weight:500;text-decoration:none;background:none;white-space:nowrap}
+  .actions .delete-link:hover{text-decoration:underline;transform:none}
+  .delete-dialog{max-width:min(28rem,calc(100vw - 2rem));padding:1.5rem;border:1px solid var(--color-border);border-radius:.35rem;background:var(--color-surface,#fff);color:var(--color-ink);margin:auto}
+  .delete-dialog::backdrop{background:rgba(0,0,0,.48)}
+  .delete-dialog p{overflow-wrap:anywhere;line-height:1.55}
+  .delete-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:.75rem;margin-top:1.25rem}
+  .delete-actions .delete-confirm{background:#a23831;border-color:#a23831;color:white}
   time{font-variant-numeric:tabular-nums;font-size:.83rem;color:var(--color-ink-secondary)}
   .sort-toggle{display:inline-flex;align-items:center;gap:.45rem;color:inherit;text-decoration:none}
   .sort-toggle span{font-size:1rem;color:var(--color-ink);line-height:1}

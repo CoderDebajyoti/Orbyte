@@ -1,19 +1,20 @@
 import { generatedCoverSpec } from '../social-cover-storage.ts';
 import { TECHNOLOGY_CATEGORIES } from '../../data/site.ts';
-import { AutomationError, candidate, clockKeys, DAILY_NEURONS, MAX_AI_CALLS, MODEL, editorialPriority, similar, titleKey, validatedArticle, type Candidate } from './automation.ts';
+import { AutomationError, candidate, clockKeys, DAILY_NEURONS, MAX_DAILY_ATTEMPTS, quotaWhere, quotaArgs, digestCutoff, MAX_AI_CALLS, MODEL, editorialPriority, similar, titleKey, validatedArticle, type Candidate } from './automation.ts';
 import { prepareAdminArticleSave } from './articles.ts';
-export const MAX_DAILY_ATTEMPTS=3;
-export const MANUAL_BUDGET=1000;
+export {MAX_DAILY_ATTEMPTS};
+export const MANUAL_BUDGET=DAILY_NEURONS;
+export const MANUAL_COOLDOWN_MINUTES=30;
 type Kind='news'|'github-update';
 type Job={id:string;day_ist:string;day_utc:string;kind:Kind;category_slug:string|null;status:string;reserved_neurons:number;requested_at:string;started_at:string|null;finished_at:string|null;source_url:string|null;title_key:string|null;candidate_json:string|null;article_id:string|null;error_code:string|null};
 const fail=(code:string,status=400):never=>{throw new AutomationError(code,status);};
 export function manualWindow(now:Date){
   const local=new Date(now.getTime()+330*60000),weekday=local.getUTCDay();
-  local.setUTCHours(2,30,0,0);
-  const cutoff=local.getTime()-330*60000;
+  const cutoff=digestCutoff(local);
   const end=(weekday===2||weekday===5)&&now.getTime()>=cutoff?cutoff:Math.floor(now.getTime()/1000)*1000;
   const days=end===cutoff&&weekday===5?3:4;
-  return {start:end-days*86400000,end};
+  const previous=new Date(local);previous.setUTCDate(previous.getUTCDate()-days);
+  return {start:end===cutoff?digestCutoff(previous):end-days*86400000,end};
 }
 export async function getManualRun(db:D1Database,id:string){return db.prepare('SELECT * FROM manual_generation_runs WHERE id=?').bind(id).first<Job>();}
 export async function getManualHistory(db:D1Database){
@@ -24,14 +25,19 @@ export async function queueManualGeneration(db:D1Database,kind:unknown,category:
   const categorySlug=kind==='news'&&typeof category==='string'&&category!==''?category:null;
   if(categorySlug&&!TECHNOLOGY_CATEGORIES.some(c=>c.slug===categorySlug))return fail('invalid_category');
   const keys=clockKeys(now),id=crypto.randomUUID();
+  const cooldownSince=new Date(now.getTime()-MANUAL_COOLDOWN_MINUTES*60000).toISOString();
   // One pending request at a time. Count every attempt including failures, in both calendar days.
   const result=await db.prepare(
     "INSERT INTO manual_generation_runs(id,day_ist,day_utc,kind,category_slug,status,reserved_neurons,requested_at) "+
     "SELECT ?,?,?,?,?,'queued',?,? WHERE "+
-    "(SELECT COUNT(*) FROM manual_generation_runs WHERE day_ist=? OR day_utc=?)+(SELECT COUNT(*) FROM automation_runs WHERE day_ist=? OR day_utc=?)<3 "+
+    quotaWhere()+" "+
+    "AND NOT EXISTS(SELECT 1 FROM manual_generation_runs WHERE requested_at>?) "+
     "AND NOT EXISTS(SELECT 1 FROM manual_generation_runs WHERE status IN ('queued','collecting','reserved') AND requested_at>?)"
-  ).bind(id,keys.day,keys.utc,kind,categorySlug,kind==='news'?MANUAL_BUDGET:0,now.toISOString(),keys.day,keys.utc,keys.day,keys.utc,new Date(now.getTime()-45*60000).toISOString()).run();
-  if(Number(result.meta?.changes)!==1)return fail('manual_limit_or_busy',409);
+  ).bind(id,keys.day,keys.utc,kind,categorySlug,kind==='news'?MANUAL_BUDGET:0,now.toISOString(),...quotaArgs(keys,true,kind==='news'?MANUAL_BUDGET:0),cooldownSince,new Date(now.getTime()-45*60000).toISOString()).run();
+  if(Number(result.meta?.changes)!==1){
+    if(await db.prepare('SELECT id FROM manual_generation_runs WHERE requested_at>? LIMIT 1').bind(cooldownSince).first())return fail('manual_cooldown',409);
+    return fail('manual_limit_or_busy',409);
+  }
   return {id,kind,categorySlug};
 }
 export async function dispatchManualGeneration(db:D1Database,job:{id:string},token:string,fetcher:typeof fetch=fetch){

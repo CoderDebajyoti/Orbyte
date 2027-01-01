@@ -191,3 +191,22 @@ export async function archiveAdminArticle(db:D1Database,id:string):Promise<void>
   if(!await getAdminArticle(db,id))throw new ArticleValidationError('Article not found.',404);
   await db.prepare("UPDATE articles SET status='archived',updated_at=? WHERE id=?").bind(new Date().toISOString(),id).run();
 }
+
+
+export async function deleteArchivedArticle(db:D1Database,id:string):Promise<void>{
+  if(!/^[A-Za-z0-9_-]{1,100}$/.test(id))throw new ArticleValidationError('Article not found.',404);
+  // D1 batches are atomic. Keep run history and quota reservations, but remove
+  // their foreign-key references only if this exact article is still archived.
+  const archived="EXISTS (SELECT 1 FROM articles WHERE id=? AND status='archived')";
+  const results=await db.batch([
+    db.prepare("UPDATE automation_runs SET article_id=NULL WHERE article_id=? AND "+archived).bind(id,id),
+    db.prepare("UPDATE manual_generation_runs SET article_id=NULL WHERE article_id=? AND "+archived).bind(id,id),
+    db.prepare("DELETE FROM articles WHERE id=? AND status='archived'").bind(id),
+  ]);
+  if(results.some(r=>!r.success))throw new Error('Article deletion transaction failed.');
+  // Article sources and stored social covers cascade with the article.
+  if(results[2]?.meta.changes!==1){
+    const existing=await db.prepare('SELECT status FROM articles WHERE id=? LIMIT 1').bind(id).first<{status:ArticleStatus}>();
+    throw new ArticleValidationError(existing?'Only archived articles can be permanently deleted.':'Article not found.',existing?409:404);
+  }
+}

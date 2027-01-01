@@ -19,7 +19,7 @@ import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 
 MODEL = "@cf/google/gemma-4-26b-a4b-it"
-DAILY_BUDGET = 1000
+DAILY_BUDGET = 900
 MAX_CALLS = 2
 MAX_INPUT_BYTES = 12000
 MAX_OUTPUT_TOKENS = 1600
@@ -363,10 +363,15 @@ def commit_window(now):
     local = now.astimezone(IST)
     if local.weekday() not in {1, 4}:
         return None
-    end = local.replace(hour=2, minute=30, second=0, microsecond=0)
+    def cutoff(day):
+        # Existing Jan 1 report ended at 02:30; transition to midnight on Jan 5.
+        hour, minute = (2,30) if day.date() < dt.date(2027,1,5) else (0,0)
+        return day.replace(hour=hour,minute=minute,second=0,microsecond=0)
+    end = cutoff(local)
     if local < end:
         return None
-    return end - dt.timedelta(days=4 if local.weekday() == 1 else 3), end
+    previous = local - dt.timedelta(days=4 if local.weekday() == 1 else 3)
+    return cutoff(previous), end
 
 
 def github_pages(path, params):
@@ -454,7 +459,7 @@ def eligible(now):
     # Keep an IST-local early-morning window, including delayed runner starts.
     # The server independently enforces both IST and UTC daily quota locks.
     local_time = now.astimezone(IST).time()
-    return dt.time(2, 30) <= local_time < dt.time(10, 0)
+    return local_time < dt.time(10, 0)
 
 def fixed_origin(raw):
     u = urllib.parse.urlsplit(raw)

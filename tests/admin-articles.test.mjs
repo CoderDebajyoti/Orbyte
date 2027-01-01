@@ -2,12 +2,16 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import { emptyForm, saveAdminArticle, archiveAdminArticle, getAdminArticle, listAdminArticles, readArticleForm, readEditorRequest, ArticleValidationError } from '../src/lib/admin/articles.ts';
+import { emptyForm, saveAdminArticle, archiveAdminArticle, deleteArchivedArticle, getAdminArticle, listAdminArticles, readArticleForm, readEditorRequest, ArticleValidationError } from '../src/lib/admin/articles.ts';
 
 function database() {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec(readFileSync(new URL('../migrations/0001_initial_schema.sql', import.meta.url),'utf8'));
   sqlite.exec(readFileSync(new URL('../migrations/0002_article_kind.sql', import.meta.url),'utf8'));
+  for(const migration of ['0003_automation.sql','0004_analytics.sql','0005_social_covers.sql','0006_manual_generation.sql','0007_ist_schedule_quota.sql']){
+    sqlite.exec(readFileSync(new URL('../migrations/'+migration,import.meta.url),'utf8'));
+  }
+  sqlite.exec('PRAGMA foreign_keys=ON');
   function statement(sql,args=[]){
     const s={bind(...a){return statement(sql,a);},async first(){return sqlite.prepare(sql).get(...args)??null;},async all(){return {success:true,results:sqlite.prepare(sql).all(...args)};},async run(){return {success:true,meta:{changes:Number(sqlite.prepare(sql).run(...args).changes)}};}};
     return s;
@@ -106,4 +110,51 @@ test('editor parses bounded URL encoded forms and rejects invalid or oversize bo
   assert.equal(readArticleForm(data).title,'Plain text <b>not HTML</b>');
   await assert.rejects(readEditorRequest(new Request('http://localhost:4321/admin/articles/new',{method:'POST',body:'{}',headers:{'Content-Type':'application/json'}})),e=>e instanceof ArticleValidationError&&e.status===415);
   await assert.rejects(readEditorRequest(new Request('http://localhost:4321/admin/articles/new',{method:'POST',body:new URLSearchParams({title:'x'.repeat(180001)})})),e=>e instanceof ArticleValidationError&&e.status===413);
+});
+
+
+test('permanent deletion accepts archived articles only and preserves automation history',async()=>{
+  const {db,sqlite}=database();
+  try{
+    const archived=await saveAdminArticle(db,sample({title:'Archive then delete'}),'draft');
+    const draft=await saveAdminArticle(db,sample({title:'Keep this draft'}),'draft');
+    const published=await saveAdminArticle(db,sample({title:'Keep this published article'}),'publish');
+    sqlite.prepare("INSERT INTO article_social_covers(article_id,source_url,mime_type,image_bytes,created_at) VALUES (?,?,?,?,?)")
+      .run(archived,'https://example.com/cover.png','image/png',Buffer.from([1]),'2027-01-01T00:00:00Z');
+    sqlite.prepare("INSERT INTO automation_runs(id,day_ist,day_utc,week_ist,kind,mode,status,source_url,title_key,candidate_json,reserved_neurons,article_id,started_at) VALUES ('scheduled','2027-01-01','2027-01-01','2026-W53','news','draft','draft','https://example.com/official','test','{}',220,?,'2027-01-01T00:00:00Z')").run(archived);
+    sqlite.prepare("INSERT INTO manual_generation_runs(id,day_ist,day_utc,kind,status,reserved_neurons,article_id,requested_at) VALUES ('manual','2027-01-01','2027-01-01','news','draft',220,?,'2027-01-01T00:00:00Z')").run(archived);
+    for(const id of [archived,draft,published]) await assert.rejects(deleteArchivedArticle(db,id),e=>e instanceof ArticleValidationError&&e.status===409);
+    assert.equal(sqlite.prepare("SELECT article_id FROM automation_runs WHERE id='scheduled'").get().article_id,archived);
+    assert.equal(sqlite.prepare("SELECT article_id FROM manual_generation_runs WHERE id='manual'").get().article_id,archived);
+    await archiveAdminArticle(db,archived);
+    await deleteArchivedArticle(db,archived);
+    assert.equal(await getAdminArticle(db,archived),null);
+    assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM article_sources WHERE article_id=?').get(archived).n,0);
+    assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM article_social_covers WHERE article_id=?').get(archived).n,0);
+    for(const table of ['automation_runs','manual_generation_runs']){
+      const row=sqlite.prepare('SELECT article_id,status,reserved_neurons FROM '+table).get();
+      assert.equal(row.article_id,null);
+      assert.equal(row.status,'draft');
+      assert.equal(row.reserved_neurons,220);
+    }
+    assert.equal((await getAdminArticle(db,draft)).row.status,'draft');
+    assert.equal((await getAdminArticle(db,published)).row.status,'published');
+    await assert.rejects(deleteArchivedArticle(db,archived),e=>e instanceof ArticleValidationError&&e.status===404);
+    await assert.rejects(deleteArchivedArticle(db,"' OR 1=1"),e=>e instanceof ArticleValidationError&&e.status===404);
+    assert.equal((await listAdminArticles(db)).total,2);
+  }finally{sqlite.close();}
+});
+
+test('failed deletion rolls back automation foreign-key unlink and preserves sources',async()=>{
+  const {db,sqlite}=database();
+  try{
+    const id=await saveAdminArticle(db,sample(),'draft');
+    await archiveAdminArticle(db,id);
+    sqlite.prepare("INSERT INTO manual_generation_runs(id,day_ist,day_utc,kind,status,reserved_neurons,article_id,requested_at) VALUES ('manual','2027-01-01','2027-01-01','news','draft',220,?,'2027-01-01T00:00:00Z')").run(id);
+    sqlite.exec("CREATE TRIGGER block_delete BEFORE DELETE ON articles BEGIN SELECT RAISE(ABORT,'test failure'); END;");
+    await assert.rejects(deleteArchivedArticle(db,id),/test failure/);
+    assert.equal((await getAdminArticle(db,id)).row.status,'archived');
+    assert.equal((await getAdminArticle(db,id)).sources.length,1);
+    assert.equal(sqlite.prepare("SELECT article_id FROM manual_generation_runs WHERE id='manual'").get().article_id,id);
+  }finally{sqlite.close();}
 });

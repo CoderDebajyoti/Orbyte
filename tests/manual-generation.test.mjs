@@ -2,17 +2,18 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
-import {queueManualGeneration,claimManualGeneration,reserveManualGeneration,completeManualGeneration,failManualGeneration,dispatchManualGeneration,manualWindow,getManualRun} from '../src/lib/admin/manual-generation.ts';
-import {reserveAutomation,setAutomationMode} from '../src/lib/admin/automation.ts';
+import {queueManualGeneration,claimManualGeneration,reserveManualGeneration,completeManualGeneration,failManualGeneration,dispatchManualGeneration,manualWindow,getManualRun,MANUAL_COOLDOWN_MINUTES} from '../src/lib/admin/manual-generation.ts';
+import {reserveAutomation,setAutomationMode,MAX_DAILY_ATTEMPTS,MAX_DAILY_RESERVED_NEURONS,MAX_UTC_RESERVED_NEURONS,DAILY_NEURONS} from '../src/lib/admin/automation.ts';
 
 function database(){
   const sqlite=new DatabaseSync(':memory:');
-  for(const name of ['0001_initial_schema.sql','0002_article_kind.sql','0003_automation.sql','0005_social_covers.sql','0006_manual_generation.sql'])sqlite.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
+  for(const name of ['0001_initial_schema.sql','0002_article_kind.sql','0003_automation.sql','0005_social_covers.sql','0006_manual_generation.sql','0007_ist_schedule_quota.sql'])sqlite.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
   function statement(sql,args=[]){return {bind(...a){return statement(sql,a)},async first(){return sqlite.prepare(sql).get(...args)??null},async all(){return {success:true,results:sqlite.prepare(sql).all(...args)}},async run(){return {success:true,meta:{changes:Number(sqlite.prepare(sql).run(...args).changes)}}}}}
   const db={prepare:statement,async batch(ss){sqlite.exec('BEGIN');try{const results=[];for(const s of ss)results.push(await s.run());sqlite.exec('COMMIT');return results}catch(e){sqlite.exec('ROLLBACK');throw e}}};
   return {db,sqlite};
 }
 const now=new Date('2027-01-01T02:00:00Z');
+const after=(n)=>new Date(now.getTime()+n*MANUAL_COOLDOWN_MINUTES*60000);
 function digest(){
   const w=manualWindow(now),refs=[
     {title:'Orbyte: Add admin article tools',url:'https://github.com/CoderDebajyoti/Orbyte/commit/'+'a'.repeat(40),publishedAt:new Date(w.start+1000).toISOString()},
@@ -26,7 +27,7 @@ test('manual digest is real Orbyte generation, zero AI budget, draft-only even i
   await setAutomationMode(db,'publish');
   const job=await queueManualGeneration(db,'github-update','',now);
   assert.equal((await getManualRun(db,job.id)).reserved_neurons,0);
-  await assert.rejects(queueManualGeneration(db,'news','',now),/manual_limit_or_busy/);
+  await assert.rejects(queueManualGeneration(db,'news','',now),/manual_cooldown/);
   await claimManualGeneration(db,job.id,now);
   await assert.rejects(claimManualGeneration(db,job.id,now),/manual_unavailable/);
   const res=await reserveManualGeneration(db,job.id,[digest()],now);
@@ -38,9 +39,9 @@ test('manual digest is real Orbyte generation, zero AI budget, draft-only even i
   assert.match(a.sections_json,/React-Portfolio/);assert.match(a.sections_json,/Add admin article tools/);
   assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM article_sources WHERE article_id=? AND verified=1').get(result.articleId).n,2);
   await assert.rejects(completeManualGeneration(db,job.id,{format:'commit-metadata'},now),/manual_unavailable/);
-  const duplicate=await queueManualGeneration(db,'github-update','',now);
-  await claimManualGeneration(db,duplicate.id,now);
-  assert.equal((await reserveManualGeneration(db,duplicate.id,[digest()],now)).status,'no_fresh_source');
+  const duplicate=await queueManualGeneration(db,'github-update','',after(1));
+  await claimManualGeneration(db,duplicate.id,after(1));
+  assert.equal((await reserveManualGeneration(db,duplicate.id,[digest()],after(1))).status,'no_fresh_source');
   assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM articles').get().n,1);
  }finally{sqlite.close()}
 });
@@ -49,9 +50,10 @@ test('combined daily cap counts failed manual attempts and scheduled attempt',as
  try{
   await setAutomationMode(db,'draft');
   assert.equal((await reserveAutomation(db,[digest()],now)).status,'reserved');
-  for(let i=0;i<2;i++){const j=await queueManualGeneration(db,'news','',now);await failManualGeneration(db,j.id,'verification_failed',now)}
-  await assert.rejects(queueManualGeneration(db,'news','',now),/manual_limit_or_busy/);
-  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM manual_generation_runs').get().n,2);
+  for(let i=0;i<MAX_DAILY_ATTEMPTS-1;i++){const when=after(i);const j=await queueManualGeneration(db,'news','',when);await failManualGeneration(db,j.id,'verification_failed',when)}
+  await assert.rejects(queueManualGeneration(db,'news','',after(MAX_DAILY_ATTEMPTS-1)),/manual_limit_or_busy/);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM manual_generation_runs').get().n,MAX_DAILY_ATTEMPTS-1);
+  assert.equal(sqlite.prepare('SELECT (SELECT SUM(reserved_neurons) FROM automation_runs)+(SELECT SUM(reserved_neurons) FROM manual_generation_runs) n').get().n,MAX_DAILY_RESERVED_NEURONS);
   assert.equal((await reserveAutomation(db,[digest()],now)).status,'already_attempted');
  }finally{sqlite.close()}
 });
@@ -65,8 +67,59 @@ test('manual workflow dispatch has fixed repository and id, no automatic retry',
   });
   assert.equal(r.status,'queued');assert.equal(calls,1);
   await failManualGeneration(db,j.id,'source_unavailable',now);
-  const j2=await queueManualGeneration(db,'news','',now);
+  const j2=await queueManualGeneration(db,'news','',after(1));
   await assert.rejects(dispatchManualGeneration(db,j2,'github_pat_test',async()=>{throw Error('network')}),/dispatch_failed/);
   assert.equal((await getManualRun(db,j2.id)).status,'failed');
+ }finally{sqlite.close()}
+});
+
+
+test('five manual attempts block a scheduled reservation, while IST midnight resets the project budget',async()=>{
+ const {db,sqlite}=database();
+ try{
+  await setAutomationMode(db,'draft');
+  for(let i=0;i<MAX_DAILY_ATTEMPTS;i++){const when=after(i);const j=await queueManualGeneration(db,'news','',when);await failManualGeneration(db,j.id,'verification_failed',when)}
+  assert.equal((await reserveAutomation(db,[digest()],now)).status,'daily_limit');
+  // New IST day in the same UTC date gets a fresh project budget.
+  const newISTDay=new Date('2027-01-01T19:00:00Z');
+  for(let i=0;i<MAX_DAILY_ATTEMPTS;i++){
+    const when=new Date(newISTDay.getTime()+i*MANUAL_COOLDOWN_MINUTES*60000);
+    const j=await queueManualGeneration(db,'news','',when);await failManualGeneration(db,j.id,'verification_failed',when);
+  }
+  assert.equal(sqlite.prepare('SELECT SUM(reserved_neurons) n FROM manual_generation_runs WHERE day_utc=?').get('2027-01-01').n,MAX_UTC_RESERVED_NEURONS);
+  await assert.rejects(queueManualGeneration(db,'news','',new Date(newISTDay.getTime()+MAX_DAILY_ATTEMPTS*MANUAL_COOLDOWN_MINUTES*60000)),/manual_limit_or_busy/);
+  // Cloudflare UTC reset alone cannot reopen the same IST day.
+  await assert.rejects(queueManualGeneration(db,'news','',new Date('2027-01-02T00:05:00Z')),/manual_limit_or_busy/);
+  assert.ok((await queueManualGeneration(db,'news','',new Date('2027-01-02T18:31:00Z'))).id);
+ }finally{sqlite.close()}
+});
+
+
+test('manual cooldown survives failure and prevents rapid clicks including across midnight',async()=>{
+ const {db,sqlite}=database();
+ try{
+  const first=new Date('2027-01-01T23:50:00Z');
+  const job=await queueManualGeneration(db,'news','',first);
+  await failManualGeneration(db,job.id,'verification_failed',first);
+  for(const minutes of [0,2,15,29]){
+    const later=new Date(first.getTime()+minutes*60000);
+    await assert.rejects(queueManualGeneration(db,'news','',later),/manual_cooldown/);
+  }
+  const later=new Date(first.getTime()+30*60000);
+  const accepted=await queueManualGeneration(db,'news','',later);
+  assert.ok(accepted.id);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM manual_generation_runs').get().n,2);
+  await assert.rejects(queueManualGeneration(db,'github-update','',new Date(later.getTime()+30*60000)),/manual_limit_or_busy/);
+ }finally{sqlite.close()}
+});
+
+
+test('legacy 1000-neuron reservations count their real amount against new 4500 ceiling',async()=>{
+ const {db,sqlite}=database();
+ try{
+  sqlite.prepare("INSERT INTO manual_generation_runs(id,day_ist,day_utc,kind,status,reserved_neurons,requested_at) VALUES ('old','2027-01-01','2027-01-01','news','failed',1000,'2027-01-01T00:00:00Z')").run();
+  for(let i=0;i<3;i++){const when=after(i);const j=await queueManualGeneration(db,'news','',when);await failManualGeneration(db,j.id,'verification_failed',when)}
+  await assert.rejects(queueManualGeneration(db,'news','',after(3)),/manual_limit_or_busy/);
+  assert.equal(sqlite.prepare("SELECT SUM(reserved_neurons) n FROM manual_generation_runs WHERE day_ist='2027-01-01'").get().n,1000+3*DAILY_NEURONS);
  }finally{sqlite.close()}
 });

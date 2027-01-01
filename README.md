@@ -77,15 +77,15 @@ Orbyte is **deployed to Cloudflare Workers** at the live URL above. Production D
 ### Free-Tier Daily Editorial Automation
 
 - **Fail-closed activation**: Database settings initialize to `'off'` (Paused), and [.github/workflows/orbyte-daily.yml](.github/workflows/orbyte-daily.yml) runs only on public repositories when both `ORBYTE_AUTOMATION_ENABLED` and `ORBYTE_AI_FREE_ONLY` variables are `'true'`.
-- **Overnight editorial schedule**: First trigger at 2:47 AM IST, plus hourly fallback triggers through 6:47 AM IST; delayed starts are accepted before 10 AM IST.
-- **Single daily attempt lock**: Enforces at most one run per IST calendar day and per UTC quota day (`day_ist` and `day_utc` unique constraints), plus a cap of 2 `github-update` posts per IST week (preferred on Tuesdays and Fridays).
-- **Allowlisted source collection**: Prioritizes AI, machine learning, software engineering, cybersecurity and cloud computing across official sources (PIB, GitHub Blog, Cloudflare Blog, Hugging Face Blog, Microsoft Developer Blogs, NASA and arXiv `cs.AI`, labeled as preprints). Indian sources break topic ties; broad telecom news is lower priority. Tuesday and Friday each prefer one consolidated digest of qualifying public commits across projects since the preceding update (fixed 02:30 IST cutoffs). Every included commit has its own verified reference; no overlapping reporting windows.
-- **Bounded two-stage Workers AI pipeline**: Fixed to `@cf/google/gemma-4-26b-a4b-it`, capped at 2 calls and a conservative `1,000`-neuron daily reservation. Each generated paragraph must cite an exact supporting excerpt present in the supplied source text, checked by both a second AI verification call and server-side validation before atomic D1 persistence.
+- **Overnight editorial schedule**: First trigger at midnight IST, plus hourly fallback triggers through 7 AM IST; delayed starts are accepted before 10 AM IST.
+- **Single daily attempt lock**: Enforces at most one run per IST calendar day (`day_ist` unique, plus a separate 9,000-neuron UTC ceiling), plus a cap of 2 `github-update` posts per IST week (preferred on Tuesdays and Fridays).
+- **Allowlisted source collection**: Prioritizes AI, machine learning, software engineering, cybersecurity and cloud computing across official sources (PIB, GitHub Blog, Cloudflare Blog, Hugging Face Blog, Microsoft Developer Blogs, NASA and arXiv `cs.AI`, labeled as preprints). Indian sources break topic ties; broad telecom news is lower priority. Tuesday and Friday each prefer one consolidated digest of qualifying public commits across projects since the preceding update (fixed midnight IST cutoffs after the Jan 5 transition). Every included commit has its own verified reference; no overlapping reporting windows.
+- **Bounded two-stage Workers AI pipeline**: Fixed to `@cf/google/gemma-4-26b-a4b-it`, capped at 2 calls and a conservative `900`-neuron per-attempt reservation. Each generated paragraph must cite an exact supporting excerpt present in the supplied source text, checked by both a second AI verification call and server-side validation before atomic D1 persistence.
 - **Optional publication email**: When Resend credentials are configured, waits 5 minutes after a confirmed public publish before sending a single notification email (skipped for drafts and failures).
 
 ---
 
-### On-demand drafts\n\nThe Automation panel supports Generate Tech Article and Generate Build Digest, separate from the scheduled publishing mode. Manual requests are always drafts and share a three-attempt daily cap with scheduled runs. Build digests use public metadata directly (zero AI calls); news retains bounded AI verification. See [automation setup](docs/automation.md#on-demand-generation-and-editorial-covers) for the additive migration and repository-scoped GitHub dispatch secret.\n\n## Technology Stack
+### On-demand drafts\n\nThe Automation panel supports Generate Tech Article and Generate Build Digest, separate from the scheduled publishing mode. Manual requests are always drafts and share a five-attempt daily cap (4,500 reserved neurons maximum per IST day; 9,000 maximum per UTC day) with scheduled runs, with a 30-minute cooldown between manual requests. Build digests use public metadata directly (zero AI calls); news retains bounded AI verification. See [automation setup](docs/automation.md#on-demand-generation-and-editorial-covers) for the additive migration and repository-scoped GitHub dispatch secret.\n\n## Technology Stack
 
 | Layer | Technology | Details |
 | :--- | :--- | :--- |
@@ -112,9 +112,9 @@ flowchart TD
     Worker -->|"Published reads & admin writes"| D1["Cloudflare D1 (SQLite)"]
     Worker -.->|"Fallback if DB uninitialized"| Static["Static Demo Data (src/data/articles.ts)"]
     GHA["GitHub Actions / daily.py"] -->|"1. Preflight & reserve (Bearer AUTOMATION_SECRET)"| AutoAPI["POST /api/automation/run"]
-    AutoAPI -->|"Lock day_ist / day_utc & check mode"| D1
+    AutoAPI -->|"Lock day_ist / check UTC budget & mode"| D1
     GHA -->|"2. Fetch allowlisted RSS / PIB / GitHub"| Sources["Public Sources"]
-    GHA -->|"3. Generate & verify (max 2 calls / 1000 neurons)"| WorkersAI["Cloudflare Workers AI"]
+    GHA -->|"3. Generate & verify (max 2 calls / 900 neurons)"| WorkersAI["Cloudflare Workers AI"]
     GHA -->|"4. Complete or fail atomically"| AutoAPI
     GHA -.->|"5. Optional alert after publish"| Resend["Resend Email API"]
 ```
@@ -129,7 +129,7 @@ flowchart TD
    - Adds `article_kind` (`'news'` or `'github-update'`, default `'news'`) to `articles`.
 3. **[migrations/0003_automation.sql](migrations/0003_automation.sql)**:
    - `automation_settings`: Singleton row (`id = 1`) storing `mode` (`'off'`, `'draft'`, `'publish'`), initialized to `'off'`.
-   - `automation_runs`: Daily lock and audit log (`id`, unique `day_ist`, unique `day_utc`, `week_ist`, `kind`, `mode`, `status`, `source_url`, `title_key`, `candidate_json`, `reserved_neurons`, `article_id`, `error_code`, `started_at`, `finished_at`).
+   - `automation_runs`: Daily lock and audit log (`id`, unique `day_ist`, indexed `day_utc`, `week_ist`, `kind`, `mode`, `status`, `source_url`, `title_key`, `candidate_json`, `reserved_neurons`, `article_id`, `error_code`, `started_at`, `finished_at`).
 4. **[migrations/0004_analytics.sql](migrations/0004_analytics.sql)**:
    - `analytics_daily`: Privacy-first aggregate page counts by IST date, including article views; no visitor identifiers, analytics cookies or raw event records.
 

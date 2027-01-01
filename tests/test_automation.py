@@ -47,7 +47,7 @@ class AutomationTests(unittest.TestCase):
         self.assertEqual(b.calls,0)
         b.reserve([{"content":"a"*12000}],1600)
         b.reserve([{"content":"b"*12000}],100)
-        self.assertLessEqual(b.reserved,1000)
+        self.assertLessEqual(b.reserved,daily.DAILY_BUDGET)
         with self.assertRaisesRegex(daily.PipelineError,"quota"):
             b.reserve([{"content":"test"}],1)
         with self.assertRaisesRegex(daily.PipelineError,"quota"):
@@ -55,7 +55,8 @@ class AutomationTests(unittest.TestCase):
     def test_schedule_and_commit_meaning(self):
         # New Year's Day IST starts on the preceding UTC date.
         prev = dt.datetime(2026,12,31,tzinfo=dt.timezone.utc)
-        self.assertFalse(daily.eligible(prev.replace(hour=20,minute=59)))
+        self.assertFalse(daily.eligible(prev.replace(hour=18,minute=29)))
+        self.assertTrue(daily.eligible(prev.replace(hour=18,minute=30)))
         for hour in (21,22,23):
             self.assertTrue(daily.eligible(prev.replace(hour=hour,minute=17)))
         for hour in (0,1):
@@ -148,7 +149,7 @@ class AutomationTests(unittest.TestCase):
         start,end=daily.commit_window(friday)
         self.assertEqual(start.isoformat(),"2026-12-29T02:30:00+05:30")
         self.assertEqual(end,daily.commit_window(tuesday)[0])
-        self.assertEqual(daily.commit_window(tuesday)[1].isoformat(),"2027-01-05T02:30:00+05:30")
+        self.assertEqual(daily.commit_window(tuesday)[1].isoformat(),"2027-01-05T00:00:00+05:30")
         self.assertIsNone(daily.commit_window(friday-dt.timedelta(days=1)))
         def item(ch,message,when):
             return {"sha":ch*40,"author":{"login":daily.OWNER},"commit":{"message":message,"committer":{"date":when.isoformat()}}}

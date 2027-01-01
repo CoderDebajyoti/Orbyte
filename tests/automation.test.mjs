@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
-import {clockKeys, getAutomationMode, setAutomationMode, reserveAutomation, completeAutomation, failAutomation, normalizeSource, DAILY_NEURONS} from '../src/lib/admin/automation.ts';
+import {clockKeys, getAutomationMode, setAutomationMode, reserveAutomation, completeAutomation, failAutomation, normalizeSource, DAILY_NEURONS, digestCutoff} from '../src/lib/admin/automation.ts';
 import {getPublicActivity} from '../src/lib/public-activity.ts';
 import {hasArticleCover} from '../src/data/articles.ts';
 import {handleAutomation} from '../src/lib/admin/automation-http.ts';
 import {storedCoverResponse, decodeStoredCover} from '../src/lib/social-cover-storage.ts';
 function database(){
   const sqlite=new DatabaseSync(':memory:');
-  for(const m of ['0001_initial_schema.sql','0002_article_kind.sql','0003_automation.sql','0005_social_covers.sql']) sqlite.exec(readFileSync(new URL('../migrations/'+m,import.meta.url),'utf8'));
+  for(const m of ['0001_initial_schema.sql','0002_article_kind.sql','0003_automation.sql','0005_social_covers.sql','0007_ist_schedule_quota.sql']) sqlite.exec(readFileSync(new URL('../migrations/'+m,import.meta.url),'utf8'));
   function statement(sql,args=[]){
     return {bind(...a){return statement(sql,a.map(v=>v instanceof ArrayBuffer?new Uint8Array(v):v));},
       async first(){return sqlite.prepare(sql).get(...args)??null;},
@@ -57,7 +57,7 @@ test('day lock and free budget reservation survive retries; GitHub update wins t
   try{
     await setAutomationMode(db,'draft');
     const first=await reserveAutomation(db,[source(),commit()],now);
-    assert.equal(first.status,'reserved');assert.equal(first.budget,1000);assert.equal(first.maxCalls,2);assert.equal(first.candidate.kind,'github-update');
+    assert.equal(first.status,'reserved');assert.equal(first.budget,DAILY_NEURONS);assert.equal(first.maxCalls,2);assert.equal(first.candidate.kind,'github-update');
     assert.equal((await reserveAutomation(db,[source()],now)).status,'already_attempted');
     await failAutomation(db,first.id,'quota',now);
     assert.equal((await reserveAutomation(db,[source()],now)).status,'already_attempted');
@@ -115,7 +115,9 @@ test('reject untrusted/stale candidates and publish dates are scoped to both IST
     assert.equal(clockKeys(midnight).day,'2026-12-30');assert.equal(clockKeys(midnight).utc,'2026-12-29');
     const first=await reserveAutomation(db,[source()],now);
     assert.equal(first.status,'reserved');
+    assert.equal((await reserveAutomation(db,[source({url:'https://github.blog/news-insights/another-release/',title:'A separate overnight engineering announcement'})],midnight)).status,'reserved');
     assert.equal((await reserveAutomation(db,[source()],midnight)).status,'already_attempted');
+    assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM automation_runs WHERE day_utc=?').get('2026-12-29').n,2);
   }finally{sqlite.close();}
 });
 
@@ -220,4 +222,31 @@ test('period digest stores every commit, groups project updates, rejects overlap
     sqlite.prepare("UPDATE articles SET status='published',published_at=? WHERE id=?").run(friday.toISOString(),saved.articleId);
     assert.equal((await getPublicActivity(db))[0].repository,'Multiple projects');
   }finally{sqlite.close();}
+});
+
+
+test('midnight digest transition preserves the previously reported Jan 1 cutoff',()=>{
+  const jan1=new Date('2027-01-01T00:00:00Z');
+  const jan5=new Date('2027-01-05T00:00:00Z');
+  const jan8=new Date('2027-01-08T00:00:00Z');
+  assert.equal(new Date(digestCutoff(jan1)).toISOString(),'2026-12-31T21:00:00.000Z');
+  assert.equal(new Date(digestCutoff(jan5)).toISOString(),'2027-01-04T18:30:00.000Z');
+  assert.equal(new Date(digestCutoff(jan8)).toISOString(),'2027-01-07T18:30:00.000Z');
+});
+
+test('migration 0007 retains historical reservations, status and article links while allowing same UTC day across IST midnight',()=>{
+ const db=new DatabaseSync(':memory:');
+ try{
+  db.exec('PRAGMA foreign_keys=ON');
+  for(const m of ['0001_initial_schema.sql','0002_article_kind.sql','0003_automation.sql','0006_manual_generation.sql'])db.exec(readFileSync(new URL('../migrations/'+m,import.meta.url),'utf8'));
+  db.exec("INSERT INTO articles(id,slug,title,excerpt,category_slug,category_name,cover_image,cover_alt) VALUES ('article','article','Article','Summary','software-engineering','Software','none','No image')");
+  db.exec("INSERT INTO automation_runs(id,day_ist,day_utc,week_ist,kind,mode,status,source_url,title_key,candidate_json,reserved_neurons,article_id,started_at) VALUES ('old','2027-01-01','2027-01-01','2026-W53','news','draft','draft','https://github.blog/old','old','{}',1000,'article','2027-01-01T01:00:00Z')");
+  const before=db.prepare("SELECT * FROM automation_runs WHERE id='old'").get();
+  db.exec(readFileSync(new URL('../migrations/0007_ist_schedule_quota.sql',import.meta.url),'utf8'));
+  assert.deepEqual(db.prepare("SELECT * FROM automation_runs WHERE id='old'").get(),before);
+  db.exec("INSERT INTO automation_runs(id,day_ist,day_utc,week_ist,kind,mode,status,source_url,title_key,candidate_json,reserved_neurons,started_at) VALUES ('new','2027-01-02','2027-01-01','2026-W53','news','draft','reserved','https://github.blog/new','new','{}',900,'2027-01-01T19:00:00Z')");
+  assert.throws(()=>db.exec("INSERT INTO automation_runs SELECT 'repeat',day_ist,day_utc,week_ist,kind,mode,status,source_url,title_key,candidate_json,reserved_neurons,article_id,error_code,started_at,finished_at FROM automation_runs WHERE id='new'"),/UNIQUE/);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM automation_runs').get().n,2);
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+ }finally{db.close();}
 });
