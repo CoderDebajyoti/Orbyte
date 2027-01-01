@@ -6,6 +6,13 @@ export function generatedCoverPath(slug:string, updatedAt?:string):string {
 export function isGeneratedCoverPath(path:string):boolean {
   return /^\/editorial-cover\/[a-z0-9]+(?:-[a-z0-9]+)*(?:\?v=[^#]*)?$/.test(path);
 }
+// Stable across publication; changes to title or category invalidate an older render.
+export function generatedCoverKey(title:string,category:string,date:string):string {
+  return 'generated:v1:'+JSON.stringify([title,category,date.slice(0,10)]);
+}
+export function generatedPngPath(path:string):string {
+  return path+(path.includes('?')?'&':'?')+'format=png';
+}
 const escape = (s:string) => s.replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[ch]!));
 function safeText(s:string,max:number):string {
   return Array.from(s.replace(/[\x00-\x1f\x7f]/g,' ').replace(/\s+/g,' ').trim()).slice(0,max).join('');

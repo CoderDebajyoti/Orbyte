@@ -27,7 +27,9 @@ def preview(request_id=None):
     ai=AI(config.get("CF_AI_ACCOUNT_ID",""),config.get("CF_AI_TOKEN",""))
     def api(payload):
         url="http://localhost:4321/api/automation/run"
-        request=urllib.request.Request(url,data=json.dumps(payload,ensure_ascii=False).encode(),headers={"Content-Type":"application/json","Authorization":"Bearer "+secret})
+        headers={"Content-Type":"application/json","Authorization":"Bearer "+secret}
+        if payload.get("action")=="store_cover": headers["X-Orbyte-Cover"]="1"
+        request=urllib.request.Request(url,data=json.dumps(payload,ensure_ascii=False).encode(),headers=headers)
         opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),SafeRedirect({"localhost"},False))
         try:
             with opener.open(request,timeout=15) as response:

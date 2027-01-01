@@ -1,3 +1,4 @@
+import { generatedCoverSpec } from '../social-cover-storage.ts';
 import { TECHNOLOGY_CATEGORIES } from '../../data/site.ts';
 import { ARTICLE_SECTION_ORDER } from '../../data/articles.ts';
 import { emptyForm, prepareAdminArticleSave, MAX_SOURCES, type ArticleForm } from './articles.ts';
@@ -166,10 +167,15 @@ export function validatedArticle(raw:unknown,c:Candidate,day:string):ArticleForm
       const message=ref.title.startsWith(name+': ')?ref.title.slice(name.length+2):ref.title;
       const lines=groups.get(name)??[];lines.push('- '+message);groups.set(name,lines);
     }
-    const start=new Date(c.periodStart??'').toISOString(),end=new Date(c.periodEnd??'').toISOString();
-    const title=c.title;
-    const sections={introduction:'This build digest covers '+c.commits.length+' qualifying public GitHub commits across '+groups.size+' repositories, from '+start+' (inclusive) to '+end+' (exclusive). The changes below are the public commit messages, grouped by project; they do not assert independently verified deployments or performance.',development:[...groups].map(([name,lines])=>name+' ('+lines.length+' commits)\n'+lines.join('\n')).join('\n\n'),conclusion:'Each listed commit has an individual GitHub source link. This report is generated directly from public repository metadata and does not include AI-inferred technical claims.'};
-    return {...emptyForm(),title,slug:'daily-'+day+'-'+title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/-+$/,''),excerpt:'A project-by-project review of '+c.commits.length+' public commits across '+groups.size+' repositories, with every qualifying change linked directly to its GitHub source.',kind:c.kind,categorySlug:c.categorySlug,region:c.region,coverImage:'generated',coverAlt:'Orbyte editorial graphic',imageType:'editorial-illustration',imageAttribution:'Orbyte - generated editorial graphic (not a photograph)',aiAssisted:false,sections,sources:c.commits.map(ref=>({title:ref.title,publisher:'GitHub',url:ref.url}))};
+    const dateFormat=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',year:'numeric'});
+    const start=dateFormat.format(new Date(c.periodStart??'')),end=dateFormat.format(new Date(c.periodEnd??''));
+    const range=start+' to '+end;
+    const title='My build update: '+range;
+    const projects=[...groups.keys()];
+    const projectSummary=projects.length<=4&&projects.join(', ').length<160?' on '+projects.join(', '):' across '+groups.size+' public repositories';
+    const excerpt='Between '+start+' and '+end+', I worked'+projectSummary+'. Here are my '+c.commits.length+' public commits and the work behind them. Explore my projects through the GitHub links.';
+    const sections={introduction:'From '+start+' to '+end+' (IST reporting window), I worked across '+groups.size+' public repositories and recorded '+c.commits.length+' qualifying commits. Here is a project-by-project look at what I worked on.',development:[...groups].map(([name,lines])=>name+' | '+lines.length+' commits\nI worked on the following changes:\n'+lines.join('\n')).join('\n\n'),conclusion:'You can explore my work, see the code and review the individual changes through the GitHub commit links below. Thanks for following my development journey. This update reflects my public commit records, not independently verified deployment or performance claims.'};
+    return {...emptyForm(),title,slug:'daily-'+day+'-'+title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/-+$/,''),excerpt,kind:c.kind,categorySlug:c.categorySlug,region:c.region,coverImage:'generated',coverAlt:'Orbyte editorial graphic',imageType:'editorial-illustration',imageAttribution:'Orbyte - generated editorial graphic (not a photograph)',aiAssisted:false,sections,sources:c.commits.map(ref=>({title:ref.title,publisher:'GitHub',url:ref.url}))};
   }
   if(!isObject(raw)||raw.verified!==true||!Array.isArray(raw.paragraphs)||raw.paragraphs.length<2||raw.paragraphs.length>5)return fail('verification_failed');
   const generatedTitle=text(raw.title,160,12),title=c.commits?c.title:generatedTitle,excerpt=text(raw.summary,500,35);
@@ -219,7 +225,8 @@ export async function completeAutomation(db:D1Database,id:string,raw:unknown,now
   const sourceDate=db.prepare("UPDATE article_sources SET published_at=(SELECT json_extract(value,'$.publishedAt') FROM json_each(?) WHERE json_extract(value,'$.url')=article_sources.url), verified=1 WHERE article_id=? AND url IN (SELECT json_extract(value,'$.url') FROM json_each(?))").bind(JSON.stringify(refs),save.articleId,JSON.stringify(refs));
   const results=await db.batch([...save.statements,sourceDate,guard]);
   if(results.some(r=>!r.success)||Number(results.at(-1)?.meta?.changes)!==1)return fail('publication_failed',409);
-  return {status,articleId:save.articleId,slug:form.slug,title:form.title};
+  const cover=await generatedCoverSpec(db,save.articleId);
+  return {status,articleId:save.articleId,slug:form.slug,title:form.title,...(cover?{generatedCover:cover}:{})};
 }
 const ERRORS=new Set(['quota','source_unavailable','generation_failed','verification_failed','publication_failed','configuration','timeout']);
 export async function failAutomation(db:D1Database,id:string,reason:unknown,now=new Date()){

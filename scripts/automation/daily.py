@@ -10,6 +10,7 @@ import math
 import os
 import re
 import sys
+import subprocess
 import time
 import urllib.error
 import urllib.parse
@@ -296,7 +297,7 @@ def editorial_priority(category, title):
             "cybersecurity": 1, "cloud-devops": 2, "semiconductors-hardware": 3,
             "robotics-drones": 3}.get(category, 4)
 
-def news_candidates(now):
+def news_candidates(now, category=None):
     out = pib_candidates(now)
     for feed, hosts, publisher in FEEDS:
         try:
@@ -304,6 +305,8 @@ def news_candidates(now):
             out.extend(feed_candidates(data, hosts, publisher, now))
         except PipelineError:
             continue
+    if category:
+        out=[c for c in out if c["categorySlug"]==category]
     # Stable sort: newest first within a topic; India remains a tie-breaker.
     out.sort(key=lambda c: c['publishedAt'], reverse=True)
     out.sort(key=lambda c: (editorial_priority(c['categorySlug'], c['title']),
@@ -560,6 +563,21 @@ def notify(result, origin):
     except PipelineError:
         print("Published, but email notification failed; no duplicate send attempted.")
 
+def store_generated_cover(api, run_id, result):
+    spec=result.get("generatedCover")
+    if not isinstance(spec,dict):
+        return
+    try:
+        proc=subprocess.run(["node","--experimental-strip-types","scripts/render-editorial-cover.mjs"],
+            input=json.dumps(spec),text=True,capture_output=True,timeout=20,check=True)
+        png=proc.stdout.strip()
+        if not png or len(png)>600_000:
+            raise PipelineError("publication_failed")
+        stored=api({"action":"store_cover","id":run_id,"image":png,"generatedKey":spec["key"]})
+        print("Generated editorial PNG:",str(stored.get("status","unavailable")))
+    except (OSError,ValueError,KeyError,subprocess.SubprocessError,PipelineError):
+        print("Optional editorial PNG unavailable; article remains saved.")
+
 def manual_job(api, ai, request_id):
     if not re.fullmatch(r"[a-f0-9-]{36}", request_id):
         raise PipelineError("configuration")
@@ -575,9 +593,7 @@ def manual_job(api, ai, request_id):
                 raise PipelineError("configuration")
             sources=github_candidates(now,(start.astimezone(IST),end.astimezone(IST)))
         elif kind=="news":
-            sources=news_candidates(now)
-            if claimed.get("category"):
-                sources=[c for c in sources if c["categorySlug"]==claimed["category"]]
+            sources=news_candidates(now,claimed.get("category"))
         else:
             raise PipelineError("configuration")
         if not sources:
@@ -605,6 +621,7 @@ def manual_job(api, ai, request_id):
                         api({"action":"store_cover","id":request_id,"image":base64.b64encode(cover).decode("ascii")})
             except PipelineError:
                 print("Optional cover storage unavailable; draft remains saved.")
+        store_generated_cover(api,request_id,result)
         return 0
     except PipelineError as e:
         try:api({"action":"manual_fail","id":request_id,"reason":e.code})
@@ -612,12 +629,12 @@ def manual_job(api, ai, request_id):
         print("Manual job stopped safely:",e.code)
         return 1
 
-def run(force=False,request_id=None):
+def run(force=False,request_id=None,manual_kind=None,category=None):
     if os.environ.get("ORBYTE_AUTOMATION_ENABLED")!="true" or os.environ.get("ORBYTE_AI_FREE_ONLY")!="true":
         print("Automation not enabled; no external calls.")
         return 0
     now=dt.datetime.now(dt.timezone.utc)
-    if not force and not request_id and not eligible(now):
+    if not force and not request_id and not manual_kind and not eligible(now):
         print("Outside the overnight IST schedule window.")
         return 0
     origin=fixed_origin(os.environ.get("ORBYTE_PUBLIC_ORIGIN",""))
@@ -628,6 +645,15 @@ def run(force=False,request_id=None):
     def api(payload):
         return json_request(origin+"/api/automation/run",hosts={urllib.parse.urlsplit(origin).hostname},token=secret,
             payload=payload,phase="publication_failed",limit=100_000)
+    if request_id and manual_kind:
+        raise PipelineError("configuration")
+    if manual_kind:
+        if manual_kind not in {"news","github-update"}:
+            raise PipelineError("configuration")
+        queued=api({"action":"manual_enqueue","kind":manual_kind,"category":category})
+        request_id=queued.get("id")
+        if not isinstance(request_id,str):
+            raise PipelineError("configuration")
     if request_id:
         return manual_job(api,ai,request_id)
     preflight=api({"action":"reserve","candidates":[]})
@@ -673,6 +699,7 @@ def run(force=False,request_id=None):
                     print("Social cover storage: "+str(stored.get("status","unavailable")))
         except (PipelineError,ValueError):
             print("Social cover storage unavailable; article remains saved.")
+    store_generated_cover(api,run_id,result)
     if result["status"]=="published":
         notify(result,origin)
     return 0
@@ -681,9 +708,11 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--manual",action="store_true",help="Skip time selection, not the daily lock or safety gates.")
     parser.add_argument("--request-id",help="Run an explicitly queued, draft-only Content Studio request.")
+    parser.add_argument("--manual-kind",choices=("news","github-update"),help="Create one explicit manual draft request via GitHub Actions.")
+    parser.add_argument("--category",help="Optional news category slug.")
     args=parser.parse_args()
     try:
-        sys.exit(run(args.manual,args.request_id))
+        sys.exit(run(args.manual,args.request_id,args.manual_kind,args.category))
     except PipelineError as error:
         print("Automation stopped safely: "+error.code)
         sys.exit(1)

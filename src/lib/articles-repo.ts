@@ -32,6 +32,7 @@ interface ArticleRow {
   ai_assisted: number;
   is_demonstration: number;
   published_at: string;
+  created_at: string;
   updated_at: string | null;
 }
 
@@ -66,6 +67,7 @@ const ARTICLE_SELECT_COLUMNS = `
   ai_assisted,
   is_demonstration,
   published_at,
+  created_at,
   updated_at
 `.trim();
 
@@ -191,6 +193,7 @@ function mapRowToArticle(
     category: normalizeCategory(row.category_name),
     categorySlug: row.category_slug,
     publishedAt: row.published_at,
+    createdAt: row.created_at,
     updatedAt: row.updated_at ?? undefined,
     displayDate,
     displayTime,

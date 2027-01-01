@@ -85,7 +85,7 @@ Orbyte is **deployed to Cloudflare Workers** at the live URL above. Production D
 
 ---
 
-## Technology Stack
+### On-demand drafts\n\nThe Automation panel supports Generate Tech Article and Generate Build Digest, separate from the scheduled publishing mode. Manual requests are always drafts and share a three-attempt daily cap with scheduled runs. Build digests use public metadata directly (zero AI calls); news retains bounded AI verification. See [automation setup](docs/automation.md#on-demand-generation-and-editorial-covers) for the additive migration and repository-scoped GitHub dispatch secret.\n\n## Technology Stack
 
 | Layer | Technology | Details |
 | :--- | :--- | :--- |

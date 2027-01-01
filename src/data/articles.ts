@@ -64,6 +64,7 @@ export interface Article {
   category: ArticleCategory;
   categorySlug: string;
   publishedAt: string; // ISO 8601 date-time string
+  createdAt?: string; // Stable date for generated covers
   updatedAt?: string; // Optional ISO 8601 date-time string
   displayDate: string;
   displayTime: string;

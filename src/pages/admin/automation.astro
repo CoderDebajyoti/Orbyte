@@ -13,12 +13,13 @@ const db=getD1Database();
 let mode:'off'|'draft'|'publish'='off',history:Awaited<ReturnType<typeof getAutomationHistory>>=[],error=false;
 let manualHistory:Awaited<ReturnType<typeof getManualHistory>>=[],manualReady=false,manualError='';
 const dispatchToken=(env as {GITHUB_DISPATCH_TOKEN?:string}).GITHUB_DISPATCH_TOKEN??'';
+const canDispatch=Astro.url.protocol==='https:'&&!['localhost','127.0.0.1','[::1]'].includes(Astro.url.hostname)&&/^github_pat_[A-Za-z0-9_]+$/.test(dispatchToken);
 try{
   if(!db)throw new Error();
   if(Astro.request.method==='POST'){
     const data=await readEditorRequest(Astro.request);
     if(data.get('action')==='manual'){
-      if(!/^github_pat_[A-Za-z0-9_]+$/.test(dispatchToken)){return Astro.redirect('/admin/automation?manual=not-configured',303);}
+      if(!canDispatch){return Astro.redirect('/admin/automation?manual=not-configured',303);}
       try{
         const job=await queueManualGeneration(db,data.get('kind'),data.get('category'));
         await dispatchManualGeneration(db,job,dispatchToken);
@@ -29,7 +30,7 @@ try{
     return Astro.redirect('/admin/automation?saved=1',303);
   }
   mode=await getAutomationMode(db);history=await getAutomationHistory(db);
-  try{manualHistory=await getManualHistory(db);manualReady=/^github_pat_[A-Za-z0-9_]+$/.test(dispatchToken);}
+  try{manualHistory=await getManualHistory(db);manualReady=canDispatch;}
   catch{manualError='Apply migration 0006 before enabling manual generation.';}
 }catch{error=true;Astro.response.status=503;}
 ---
@@ -54,7 +55,7 @@ try{
       <h2>Generate a draft now</h2>
       <p class="hint">Both requests always create private drafts, regardless of scheduled publishing mode. Build digests use public commit metadata directly; tech news uses at most two verified AI calls. Up to three attempts per IST and UTC day across manual and scheduled runs, with a maximum 3,000 reserved neurons. GitHub runner start time can vary.</p>
       {manualError&&<p class="admin-alert">{manualError}</p>}
-      {!manualReady&&!manualError&&<p class="hint">Configure the repository-scoped GITHUB_DISPATCH_TOKEN Worker secret to enable these buttons.</p>}
+      {!manualReady&&!manualError&&<p class="hint">Production only: configure the repository-scoped GITHUB_DISPATCH_TOKEN Worker secret to enable these buttons. Local previews never dispatch production workflows.</p>}
       {Astro.url.searchParams.get('manual')==='queued'&&<p class="admin-success">Request queued. Refresh this page to see progress.</p>}
       {Astro.url.searchParams.has('manual')&&Astro.url.searchParams.get('manual')!=='queued'&&<p class="admin-alert">Manual request could not start: {Astro.url.searchParams.get('manual')}.</p>}
       <form method="post" class="mode">

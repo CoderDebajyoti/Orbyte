@@ -9,6 +9,19 @@ on:
         description: Optional queued Content Studio draft request ID
         required: false
         type: string
+      generate_kind:
+        description: Generate a draft directly from GitHub Actions
+        required: false
+        type: choice
+        default: scheduled
+        options:
+          - scheduled
+          - github-update
+          - news
+      category:
+        description: Optional news category slug; leave blank for automatic priority
+        required: false
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -24,6 +37,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+      - name: Install local editorial cover renderer
+        run: npm ci --no-audit --no-fund
       - name: Run bounded editorial pipeline
         env:
           ORBYTE_AUTOMATION_ENABLED: ${{ vars.ORBYTE_AUTOMATION_ENABLED }}
@@ -32,6 +47,8 @@ jobs:
           ORBYTE_AUTOMATION_SECRET: ${{ secrets.ORBYTE_AUTOMATION_SECRET }}
           CF_AI_ACCOUNT_ID: ${{ vars.CF_AI_ACCOUNT_ID }}
           CF_AI_TOKEN: ${{ secrets.CF_AI_TOKEN }}
+          ORBYTE_MANUAL_KIND: ${{ inputs.generate_kind }}
+          ORBYTE_MANUAL_CATEGORY: ${{ inputs.category }}
           ORBYTE_MANUAL_REQUEST_ID: ${{ inputs.manual_request_id }}
           GITHUB_TOKEN: ${{ github.token }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
@@ -40,6 +57,8 @@ jobs:
         run: |
           if [ -n "$ORBYTE_MANUAL_REQUEST_ID" ]; then
             python3 scripts/automation/daily.py --request-id "$ORBYTE_MANUAL_REQUEST_ID"
+          elif [ "$ORBYTE_MANUAL_KIND" = "news" ] || [ "$ORBYTE_MANUAL_KIND" = "github-update" ]; then
+            python3 scripts/automation/daily.py --manual-kind "$ORBYTE_MANUAL_KIND" --category "$ORBYTE_MANUAL_CATEGORY"
           elif [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             python3 scripts/automation/daily.py --manual
           else

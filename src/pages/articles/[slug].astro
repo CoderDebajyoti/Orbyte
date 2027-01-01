@@ -16,6 +16,9 @@ import {
 } from '../../lib/articles-repo';
 import { SITE } from '../../data/site';
 import { socialCoverPath } from '../../lib/social-metadata';
+import { getD1Database } from '../../lib/db';
+import { generatedCoverAvailable } from '../../lib/social-cover-storage';
+import { generatedCoverKey, generatedPngPath, isGeneratedCoverPath } from '../../lib/generated-cover';
 
 const slug = Astro.params.slug ?? '';
 const article = await getPublishedArticleBySlug(slug);
@@ -39,6 +42,9 @@ const hasSources = Boolean(
   article && Array.isArray(article.sources) && article.sources.length > 0
 );
 
+const generatedReady=article&&isGeneratedCoverPath(article.coverImage)&&await generatedCoverAvailable(
+  getD1Database(),article.id,generatedCoverKey(article.title,article.categorySlug,article.createdAt??article.publishedAt)
+);
 const pageTitle = article
   ? `${article.title} — ${SITE.name}`
   : `Page Not Found — ${SITE.name}`;
@@ -73,7 +79,7 @@ const articleJsonLd: Record<string, unknown> | undefined = article
   author={article ? SITE.author : SITE.name}
   noindex={!article}
   ogType={article ? 'article' : 'website'}
-  ogImage={article && hasArticleCover(article) ? socialCoverPath(article.slug, article.coverImage, article.updatedAt) : undefined}
+  ogImage={article && hasArticleCover(article) ? (generatedReady?generatedPngPath(article.coverImage):socialCoverPath(article.slug, article.coverImage, article.updatedAt)) : undefined}
   ogImageAlt={article && hasArticleCover(article) ? article.coverAlt : undefined}
   publishedTime={article?.publishedAt}
   modifiedTime={article?.updatedAt}

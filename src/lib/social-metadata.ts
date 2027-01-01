@@ -7,8 +7,8 @@ export function socialMetadata(page: URL, configuredSite?: URL, cover?: string, 
   const canonical = new URL(page.pathname, base).href;
   let image = new URL(DEFAULT_SOCIAL_IMAGE, base);
   let fallback = true;
-  // SVG cards are visible on the site, but social crawlers may reject SVG; keep a raster fallback.
-  if (cover && !cover.startsWith('/editorial-cover/')) {
+  // Only point crawlers at a generated cover when its matching PNG is stored.
+  if (cover && (!cover.startsWith('/editorial-cover/') || new URL(cover,base).searchParams.get('format')==='png')) {
     try {
       const candidate = new URL(cover, base);
       if (['http:', 'https:'].includes(candidate.protocol) && !candidate.username && !candidate.password) {
@@ -18,6 +18,7 @@ export function socialMetadata(page: URL, configuredSite?: URL, cover?: string, 
     } catch { /* Use the branded fallback for an unusable cover URL. */ }
   }
   const dimensions = fallback ? { width: 1200, height: 630, type: 'image/png' } :
+    image.pathname.startsWith('/editorial-cover/') ? { width:1200,height:675,type:'image/png' } :
     image.pathname === PIB_BRICS_ASSET ? { width: 624, height: 416, type: 'image/jpeg' } : undefined;
   return { canonical, image: image.href, alt: fallback ? 'Orbyte logo and wordmark' : coverAlt || 'Article cover image', fallback, dimensions };
 }
