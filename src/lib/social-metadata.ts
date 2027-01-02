@@ -35,16 +35,40 @@ export function officialPibCover(raw: string): URL | null {
   } catch { return null; }
 }
 
+// The second approved origin is Wikimedia Commons, restricted to raster
+// photographs on its canonical upload host; never proxy arbitrary URLs.
+export function commonsCover(raw:string): URL|null {
+  try {
+    const u=new URL(raw);
+    if(u.protocol!=='https:'||!['upload.wikimedia.org','thumb.wikimedia.org'].includes(u.hostname)||u.username||u.password||u.port||u.search||u.hash||
+       !/^\/wikipedia\/commons\/(?:thumb\/[a-f0-9]\/[a-f0-9]{2}\/[^/]+\/\d+px-[^/]+|[a-f0-9]\/[a-f0-9]{2}\/[^/]+)\.jpe?g$/i.test(u.pathname)||u.href.length>2048)return null;
+    return u;
+  }catch{return null;}
+}
+export function allowedSourceCover(raw:string){return officialPibCover(raw)??commonsCover(raw);}
+export function commonsAttribution(cover:string,credit?:string){
+  if(!commonsCover(cover)||!credit)return null;
+  const parts=credit.split(' · ');
+  if(parts.length!==4)return null;
+  const [creator,license,source,licenseUrl]=parts;
+  try {
+    const s=new URL(source),l=new URL(licenseUrl);
+    if(s.protocol!=='https:'||s.hostname!=='commons.wikimedia.org'||!s.pathname.startsWith('/wiki/File:')||s.username||s.password||s.port||s.search||s.hash||
+      l.protocol!=='https:'||l.hostname!=='creativecommons.org'||l.username||l.password||l.port||l.search||l.hash||
+      !/^\/(?:licenses\/by(?:-sa)?\/[34]\.0|publicdomain\/zero\/1\.0)\/$/.test(l.pathname))return null;
+    return {creator,license,source:s.href,licenseUrl:l.href};
+  }catch{return null;}
+}
 export function socialCoverPath(slug: string, cover: string, updatedAt?: string): string {
   if (cover === PIB_BRICS_PHOTO) return PIB_BRICS_ASSET;
-  if (!officialPibCover(cover) || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return cover;
+  if (!allowedSourceCover(cover) || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return cover;
   const version = updatedAt ? '?v=' + encodeURIComponent(updatedAt) : '';
   return '/social-cover/' + slug + version;
 }
 
 const MAX_PREVIEW_BYTES = 3_000_000;
-export async function fetchPibCover(raw: string, fetcher: typeof fetch = fetch): Promise<Response | null> {
-  const source = officialPibCover(raw);
+export async function fetchSourceCover(raw: string, fetcher: typeof fetch = fetch): Promise<Response | null> {
+  const source = allowedSourceCover(raw);
   if (!source) return null;
   try {
     const response = await fetcher(source.href, { redirect: 'error', signal: AbortSignal.timeout(6000), headers: { Accept: 'image/jpeg,image/png,image/webp' } });
@@ -72,3 +96,6 @@ export async function fetchPibCover(raw: string, fetcher: typeof fetch = fetch):
     return new Response(buffer,{headers:{'Content-Type':mime!, 'Cache-Control':'public, max-age=3600, s-maxage=86400','X-Content-Type-Options':'nosniff'}});
   } catch { return null; }
 }
+
+// Backwards-compatible PIB-only helper for existing callers/tests.
+export async function fetchPibCover(raw:string,fetcher:typeof fetch=fetch){return officialPibCover(raw)?fetchSourceCover(raw,fetcher):null;}

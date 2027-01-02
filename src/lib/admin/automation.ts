@@ -1,4 +1,4 @@
-import { generatedCoverSpec } from '../social-cover-storage.ts';
+import { commonsCover } from '../social-metadata.ts';
 import { TECHNOLOGY_CATEGORIES } from '../../data/site.ts';
 import { ARTICLE_SECTION_ORDER } from '../../data/articles.ts';
 import { emptyForm, prepareAdminArticleSave, MAX_SOURCES, type ArticleForm } from './articles.ts';
@@ -184,6 +184,31 @@ export async function reserveAutomation(db:D1Database,raw:unknown,now=new Date()
   }
   return {status:'no_fresh_source',mode} as const;
 }
+const PHOTO_LICENSES:Record<string,string>={
+  'CC BY 4.0':'https://creativecommons.org/licenses/by/4.0/',
+  'CC BY 3.0':'https://creativecommons.org/licenses/by/3.0/',
+  'CC BY-SA 4.0':'https://creativecommons.org/licenses/by-sa/4.0/',
+  'CC BY-SA 3.0':'https://creativecommons.org/licenses/by-sa/3.0/',
+  'CC0':'https://creativecommons.org/publicdomain/zero/1.0/',
+};
+function photoFields(c:Candidate,raw:unknown):Pick<ArticleForm,'coverImage'|'coverAlt'|'imageType'|'imageAttribution'>{
+  if(c.photo)return {coverImage:c.photo.url,coverAlt:c.photo.alt,imageType:'official',imageAttribution:'Image: Press Information Bureau (original release)'};
+  const none={coverImage:'none',coverAlt:'No cover image',imageType:'',imageAttribution:''};
+  const v=isObject(raw)?raw.coverPhoto:undefined;
+  if(!isObject(v))return none;
+  try{
+    const photo=commonsCover(text(v.url,2048)),source=new URL(text(v.source,2048)),creator=clean(text(v.creator,85)),alt=text(v.alt,180);
+    const license=text(v.license,30),licenseUrl=text(v.licenseUrl,100);
+    if(!photo||source.protocol!=='https:'||source.hostname!=='commons.wikimedia.org'||source.username||source.password||source.port||source.search||source.hash||!source.pathname.startsWith('/wiki/File:')||PHOTO_LICENSES[license]!==licenseUrl||!alt.startsWith('Reference photograph: '))return none;
+    const path=photo.pathname.split('/');
+    const imageName=decodeURIComponent(path.includes('thumb')?path.at(-2)!:path.at(-1)!);
+    const fileName=decodeURIComponent(source.pathname.slice('/wiki/File:'.length));
+    if(imageName.replace(/ /g,'_')!==fileName.replace(/ /g,'_'))return none;
+    const attribution=creator+' · '+license+' · '+source.href+' · '+licenseUrl;
+    if(encoder.encode(attribution).length>300)return none;
+    return {coverImage:photo.href,coverAlt:alt,imageType:'licensed',imageAttribution:attribution};
+  }catch{return none;}
+}
 export function validatedArticle(raw:unknown,c:Candidate,day:string):ArticleForm{
   // Digests can be rendered from the validated public commit metadata by Orbyte itself.
   // No model-generated claims are admitted on this path and no AI verification is bypassed.
@@ -202,7 +227,7 @@ export function validatedArticle(raw:unknown,c:Candidate,day:string):ArticleForm
     const projectSummary=projects.length<=4&&projects.join(', ').length<160?' on '+projects.join(', '):' across '+groups.size+' public repositories';
     const excerpt='Between '+start+' and '+end+', I worked'+projectSummary+'. Here are my '+c.commits.length+' public commits and the work behind them. Explore my projects through the GitHub links.';
     const sections={introduction:'From '+start+' to '+end+' (IST reporting window), I worked across '+groups.size+' public repositories and recorded '+c.commits.length+' qualifying commits. Here is a project-by-project look at what I worked on.',development:[...groups].map(([name,lines])=>name+' | '+lines.length+' commits\nI worked on the following changes:\n'+lines.join('\n')).join('\n\n'),conclusion:'You can explore my work, see the code and review the individual changes through the GitHub commit links below. Thanks for following my development journey. This update reflects my public commit records, not independently verified deployment or performance claims.'};
-    return {...emptyForm(),title,slug:'daily-'+day+'-'+title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/-+$/,''),excerpt,kind:c.kind,categorySlug:c.categorySlug,region:c.region,coverImage:'generated',coverAlt:'Orbyte editorial graphic',imageType:'editorial-illustration',imageAttribution:'Orbyte - generated editorial graphic (not a photograph)',aiAssisted:false,sections,sources:c.commits.map(ref=>({title:ref.title,publisher:'GitHub',url:ref.url}))};
+    return {...emptyForm(),title,slug:'daily-'+day+'-'+title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/-+$/,''),excerpt,kind:c.kind,categorySlug:c.categorySlug,region:c.region,...photoFields(c,raw),aiAssisted:false,sections,sources:c.commits.map(ref=>({title:ref.title,publisher:'GitHub',url:ref.url}))};
   }
   if(!isObject(raw)||raw.verified!==true||!Array.isArray(raw.paragraphs)||raw.paragraphs.length<2||raw.paragraphs.length>5)return fail('verification_failed');
   const generatedTitle=text(raw.title,160,12),title=c.commits?c.title:generatedTitle,excerpt=text(raw.summary,500,35);
@@ -229,7 +254,7 @@ export function validatedArticle(raw:unknown,c:Candidate,day:string):ArticleForm
     sections.technicalExplanation=[sections.technicalExplanation,'Public commit log (commit messages, grouped by project):',listing].filter(Boolean).join('\n\n');
   }
   const slugPart=title.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,80).replace(/-+$/,'')||'dispatch';
-  return {...emptyForm(),title,slug:'daily-'+day+'-'+slugPart,excerpt,kind:c.kind,categorySlug:c.categorySlug,region:c.region,coverImage:c.photo?.url??'generated',coverAlt:c.photo?.alt??'Orbyte editorial graphic',imageType:c.photo?'official':'editorial-illustration',imageAttribution:c.photo?'Image: Press Information Bureau (original release)':'Orbyte - generated editorial graphic (not a photograph)',aiAssisted:true,sections,sources:c.commits?c.commits.map(ref=>({title:ref.title,publisher:"GitHub",url:ref.url})):[{title:c.title,publisher:c.publisher,url:c.url}]};
+  return {...emptyForm(),title,slug:'daily-'+day+'-'+slugPart,excerpt,kind:c.kind,categorySlug:c.categorySlug,region:c.region,...photoFields(c,raw),aiAssisted:true,sections,sources:c.commits?c.commits.map(ref=>({title:ref.title,publisher:"GitHub",url:ref.url})):[{title:c.title,publisher:c.publisher,url:c.url}]};
 }
 export async function completeAutomation(db:D1Database,id:string,raw:unknown,now=new Date()){
   const run=await db.prepare('SELECT * FROM automation_runs WHERE id=?').bind(id).first<Run>();
@@ -252,8 +277,7 @@ export async function completeAutomation(db:D1Database,id:string,raw:unknown,now
   const sourceDate=db.prepare("UPDATE article_sources SET published_at=(SELECT json_extract(value,'$.publishedAt') FROM json_each(?) WHERE json_extract(value,'$.url')=article_sources.url), verified=1 WHERE article_id=? AND url IN (SELECT json_extract(value,'$.url') FROM json_each(?))").bind(JSON.stringify(refs),save.articleId,JSON.stringify(refs));
   const results=await db.batch([...save.statements,sourceDate,guard]);
   if(results.some(r=>!r.success)||Number(results.at(-1)?.meta?.changes)!==1)return fail('publication_failed',409);
-  const cover=await generatedCoverSpec(db,save.articleId);
-  return {status,articleId:save.articleId,slug:form.slug,title:form.title,...(cover?{generatedCover:cover}:{})};
+  return {status,articleId:save.articleId,slug:form.slug,title:form.title};
 }
 const ERRORS=new Set(['quota','source_unavailable','generation_failed','verification_failed','publication_failed','configuration','timeout']);
 export async function failAutomation(db:D1Database,id:string,reason:unknown,now=new Date()){

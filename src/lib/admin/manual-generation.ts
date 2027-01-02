@@ -1,4 +1,3 @@
-import { generatedCoverSpec } from '../social-cover-storage.ts';
 import { TECHNOLOGY_CATEGORIES } from '../../data/site.ts';
 import { AutomationError, candidate, clockKeys, DAILY_NEURONS, MAX_DAILY_ATTEMPTS, quotaWhere, quotaArgs, digestCutoff, MAX_AI_CALLS, MODEL, editorialPriority, similar, titleKey, validatedArticle, type Candidate } from './automation.ts';
 import { prepareAdminArticleSave } from './articles.ts';
@@ -96,8 +95,7 @@ export async function completeManualGeneration(db:D1Database,id:string,raw:unkno
   const guard=db.prepare("UPDATE manual_generation_runs SET status=CASE WHEN status='reserved' THEN 'draft' ELSE 'invalid' END,article_id=?,finished_at=?,error_code=NULL WHERE id=?").bind(save.articleId,now.toISOString(),id);
   const results=await db.batch([...save.statements,dates,guard]);
   if(results.some(r=>!r.success)||Number(results.at(-1)?.meta?.changes)!==1)return fail('publication_failed',409);
-  const cover=await generatedCoverSpec(db,save.articleId);
-  return {status:'draft',articleId:save.articleId,slug:form.slug,title:form.title,...(cover?{generatedCover:cover}:{})};
+  return {status:'draft',articleId:save.articleId,slug:form.slug,title:form.title};
 }
 export async function failManualGeneration(db:D1Database,id:string,reason:unknown,now=new Date()){
   const codes=new Set(['quota','source_unavailable','generation_failed','verification_failed','publication_failed','configuration','timeout','no_fresh_source','duplicate_article']);

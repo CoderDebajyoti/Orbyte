@@ -1,4 +1,4 @@
-import { officialPibCover } from './social-metadata.ts';
+import { commonsCover, allowedSourceCover } from './social-metadata.ts';
 import { GENERATED_COVER, generatedCoverKey } from './generated-cover.ts';
 
 export const MAX_STORED_COVER_BYTES = 450_000;
@@ -41,7 +41,7 @@ export async function generatedCoverAvailable(db:D1Database|null,articleId:strin
     return Boolean(await db.prepare("SELECT article_id FROM article_social_covers WHERE article_id=? AND source_url=? AND mime_type='image/png'").bind(articleId,key).first());
   }catch{return false}
 }
-export async function storeAutomatedCover(db:D1Database, id:string, value:unknown, now=new Date(), suppliedGeneratedKey?:unknown){
+export async function storeAutomatedCover(db:D1Database, id:string, value:unknown, now=new Date(), suppliedGeneratedKey?:unknown,suppliedSourceUrl?:unknown){
   const image=decodeStoredCover(value);
   if(!image) return {status:'invalid_image'};
   let run=await db.prepare("SELECT article_id, candidate_json FROM automation_runs WHERE id=? AND status IN ('draft','published')").bind(id).first<{article_id:string;candidate_json:string}>();
@@ -57,15 +57,20 @@ export async function storeAutomatedCover(db:D1Database, id:string, value:unknow
       .bind(spec.key,image.mime,image.bytes,now.toISOString(),run.article_id,GENERATED_COVER,spec.title,spec.category,spec.date).run();
     return {status:Number(result.meta?.changes)===1?'cover_stored':'unchanged'};
   }
-  const source=JSON.parse(run.candidate_json)?.photo?.url;
-  if(typeof source!=='string'||!officialPibCover(source)) return {status:'no_approved_cover'};
+  let source=JSON.parse(run.candidate_json)?.photo?.url;
+  if(typeof suppliedSourceUrl==='string'&&commonsCover(suppliedSourceUrl)&&!source){
+    const listed=await db.prepare("SELECT cover_image FROM articles WHERE id=? AND cover_image=? AND image_source_type='licensed' AND status IN ('draft','published') AND is_demonstration=0").bind(run.article_id,suppliedSourceUrl).first<{cover_image:string}>();
+    source=listed?.cover_image;
+  }
+  if(typeof source!=='string'||!allowedSourceCover(source)||suppliedSourceUrl!==undefined&&suppliedSourceUrl!==source) return {status:'no_approved_cover'};
+  if(commonsCover(source)&&image.mime!=='image/jpeg')return {status:'invalid_image'};
   // Insert only for the article created by this verified run, with the original source still selected.
   const result=await db.prepare("INSERT OR IGNORE INTO article_social_covers(article_id,source_url,mime_type,image_bytes,created_at) SELECT id,?,?,?,? FROM articles WHERE id=? AND cover_image=? AND status IN ('draft','published') AND is_demonstration=0")
     .bind(source,image.mime,image.bytes,now.toISOString(),run.article_id,source).run();
   return {status:Number(result.meta?.changes)===1?'cover_stored':'unchanged'};
 }
 export async function storedCoverResponse(db:D1Database|null, articleId:string, source:string):Promise<Response|null> {
-  if(!db||(!officialPibCover(source)&&!source.startsWith('generated:v2:'))) return null;
+  if(!db||(!allowedSourceCover(source)&&!source.startsWith('generated:v2:'))) return null;
   try {
     const row=await db.prepare("SELECT mime_type,image_bytes FROM article_social_covers WHERE article_id=? AND source_url=?").bind(articleId,source).first<{mime_type:string;image_bytes:unknown}>();
     if(!row) return null;

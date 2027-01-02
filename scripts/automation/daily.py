@@ -10,7 +10,6 @@ import math
 import os
 import re
 import sys
-import subprocess
 import time
 import urllib.error
 import urllib.parse
@@ -110,7 +109,7 @@ def request(url, *, hosts, payload=None, token=None, limit=2_000_000, timeout=25
     url = public_url(url, hosts)
     # Authenticated requests are never redirected, so tokens cannot leak to another origin.
     opener = urllib.request.build_opener(SafeRedirect(hosts, redirects and token is None))
-    headers = {"User-Agent": "OrbyteEditorial/1.0", "Accept": accept, "Accept-Encoding": "identity"}
+    headers = {"User-Agent": "OrbyteEditorial/1.0 (https://orbyte.debajyoti-475.workers.dev/)", "Accept": accept, "Accept-Encoding": "identity"}
     if token:
         headers["Authorization"] = "Bearer " + token
     if payload is not None:
@@ -568,20 +567,208 @@ def notify(result, origin):
     except PipelineError:
         print("Published, but email notification failed; no duplicate send attempted.")
 
-def store_generated_cover(api, run_id, result):
-    spec=result.get("generatedCover")
-    if not isinstance(spec,dict):
+# Prefer a photograph in the original release, then search freely licensed
+# reference photography. The reference caption must never imply it depicts
+# the current event or the author's actual work.
+COMMONS_HOSTS = {"commons.wikimedia.org"}
+COMMONS_IMAGE_HOSTS = {"upload.wikimedia.org", "thumb.wikimedia.org"}
+PHOTO_TOPICS = {
+    "ai-machine-learning": ("artificial intelligence", "machine learning", "computer research", "computer hardware"),
+    "robotics-drones": ("robotics laboratory", "robot", "drone"),
+    "cybersecurity": ("cybersecurity", "computer security", "network equipment"),
+    "cloud-devops": ("data center", "server racks", "computer server"),
+    "space-research": ("spacecraft", "space research", "satellite"),
+    "semiconductors-hardware": ("semiconductor", "microchip", "computer hardware"),
+    "software-engineering": ("programmer workstation", "computer programming", "software development", "computer workstation"),
+    "startups-innovation": ("technology conference", "research laboratory", "computer research"),
+}
+# Specific technology names/physical subjects only; matched against verified
+# source evidence, never an AI-invented keyword.
+PHOTO_TERMS = (
+    "Arduino", "Raspberry Pi", "Internet of things", "NVIDIA", "AMD", "Intel", "Cloudflare", "GitHub",
+    "Microsoft", "Hugging Face", "Google", "NASA", "ISRO", "robot", "drone",
+    "semiconductor", "data center", "machine learning", "artificial intelligence",
+    "cybersecurity", "computer programming", "software development",
+)
+PHOTO_REJECT = re.compile(r"\b(?:ai.generated|artificially generated|generative ai image|midjourney|stable diffusion|dall.e|illustration|diagram|rendering|logo|icon|vector|infographic|screenshot|mockup|map|flag|poster|drawing|painting)\b", re.I)
+LICENSES = {
+    "CC BY 4.0": "https://creativecommons.org/licenses/by/4.0/",
+    "CC BY 3.0": "https://creativecommons.org/licenses/by/3.0/",
+    "CC BY-SA 4.0": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "CC BY-SA 3.0": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "CC0": "https://creativecommons.org/publicdomain/zero/1.0/",
+}
+def photo_queries(candidate):
+    # Search the specific public subject first, then the actual technology,
+    # then broader but still category-relevant context.
+    evidence = candidate.get("title", "") + " " + candidate.get("evidence", "")
+    specific = [term for term in PHOTO_TERMS if re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)", evidence, re.I)]
+    if candidate.get("kind") == "github-update":
+        # A build digest has no event photograph; these are reference images.
+        specific = [t for t in specific if t not in ("GitHub",)]
+    topics = PHOTO_TOPICS.get(candidate.get("categorySlug"), PHOTO_TOPICS["software-engineering"])
+    return list(dict.fromkeys([*specific[:2], *topics]))[:5]
+
+def commons_photo_entries(data, query):
+    if not isinstance(data, dict) or not isinstance(data.get("query"),dict):
+        return
+    pages = data["query"].get("pages", [])
+    if not isinstance(pages, list):
+        return
+    for page in pages:
+        try:
+            info = page["imageinfo"][0]
+            meta = info["extmetadata"]
+            def field_value(key):
+                value = meta.get(key, {}).get("value", "")
+                return plain(value) if isinstance(value, str) else ""
+            title = page["title"].removeprefix("File:")
+            description = field_value("ImageDescription")
+            categories = field_value("Categories")
+            subject = " ".join((title,description))
+            label = " ".join((subject, categories))
+            # Only JPEG photographs with photo/camera metadata. Reject illustrations,
+            # generated imagery, screenshots, logos, restrictions and ambiguous licenses.
+            if info.get("mime") != "image/jpeg" or PHOTO_REJECT.search(label):
+                continue
+            if query in ("computer programming","software development","programmer","programmer workstation","computer workstation") and re.search(r"\b(?:competition|finalist|team|ceremony|robotics|convention|award|conference)\b",subject,re.I):
+                continue
+            if not all(re.search(r"(?<!\w)"+re.escape(word)+r"(?:s|es)?(?!\w)", label, re.I) for word in query.split()):
+                continue
+            if not re.search(r"photograph|photography|photographs|photos|photographed|camera", label, re.I) and not any(
+                x.get("name") in ("Make", "Model", "ExposureTime", "FNumber") for x in info.get("metadata", []) if isinstance(x, dict)
+            ):
+                continue
+            if field_value("Restrictions") or field_value("NonFree") or field_value("Attribution") not in ("", field_value("Artist")):
+                continue
+            license_name = field_value("LicenseShortName")
+            license_url = field_value("LicenseUrl").replace("http://", "https://")
+            # Commons may omit the final slash or append a localized deed.
+            license_url=re.sub(r"/deed(?:\.[a-z-]+)?/?$","/",license_url,flags=re.I).rstrip("/")+"/"
+            if LICENSES.get(license_name) != license_url or license_name not in LICENSES:
+                continue
+            creator = field_value("Artist")
+            if not creator or len(creator.encode("utf-8"))>85 or re.search(r"https?://|unknown|anonymous", creator, re.I):
+                continue
+            if info.get("width", 0)<640 or info.get("height", 0)<360 or not .8 <= info["width"]/info["height"] <= 3:
+                continue
+            source = public_url(info["descriptionurl"], COMMONS_HOSTS)
+            if not urllib.parse.urlsplit(source).path.startswith("/wiki/File:"):
+                continue
+            url = public_url(info["thumburl"], COMMONS_IMAGE_HOSTS)
+            if not re.fullmatch(r"/wikipedia/commons/(?:thumb/[a-f0-9]/[a-f0-9]{2}/[^/]+/\d+px-[^/]+|[a-f0-9]/[a-f0-9]{2}/[^/]+)\.jpe?g", urllib.parse.urlsplit(url).path, re.I):
+                continue
+            credit = f"{creator} · {license_name} · {source} · {license_url}"
+            if len(credit.encode("utf-8"))>300:
+                continue
+            alt = bounded(clean("Reference photograph: "+query+" — "+title.rsplit(".",1)[0].replace("_"," ")), 180)
+            yield {"url":url,"alt":alt,"creator":creator,"license":license_name,"licenseUrl":license_url,"source":source}, credit
+        except (TypeError, KeyError, ValueError, AttributeError, IndexError, PipelineError, ZeroDivisionError):
+            continue
+
+PHOTO_CATEGORIES = {
+    "data center": ("Data centers","Server rooms"),
+    "server racks": ("Server rooms", "Data centers"),
+    "computer server": ("Servers (computing)", "Server rooms"),
+    "software development": ("Software development","Computer programming"),
+    "programmer workstation": ("Computer programming","Computer workstations"),
+    "computer programming": ("Computer programming","Computer programmers"),
+    "programmer": ("Computer programmers",),
+    "computer workstation": ("Computer workstations", "People using computers"),
+    "artificial intelligence": ("Artificial intelligence","Computer research"),
+    "machine learning": ("Machine learning", "Artificial intelligence"),
+    "computer research": ("Computer science","Computer laboratories"),
+    "computer hardware": ("Computer hardware","Computer motherboards"),
+    "robotics laboratory": ("Robotics laboratories","Robotics"),
+    "robot": ("Robots",),
+    "drone": ("Civilian drones", "Unmanned aerial vehicles"),
+    "cybersecurity": ("Computer security",),
+    "computer security": ("Computer security",),
+    "network equipment": ("Network hardware", "Routers"),
+    "spacecraft": ("Spacecraft",),
+    "space research": ("Space research",),
+    "satellite": ("Artificial satellites",),
+    "semiconductor": ("Semiconductors", "Integrated circuits"),
+    "microchip": ("Integrated circuits",),
+    "technology conference": ("Technology conferences",),
+    "research laboratory": ("Laboratories",),
+    "arduino": ("Arduino boards",),
+}
+def query_commons(search_params):
+    params=urllib.parse.urlencode({"action":"query",**search_params,"prop":"imageinfo",
+        "iiprop":"url|mime|size|extmetadata|metadata","iiurlwidth":960,
+        "iiextmetadatalanguage":"en","format":"json","formatversion":2})
+    return json_request("https://commons.wikimedia.org/w/api.php?"+params,hosts=COMMONS_HOSTS,limit=1_500_000,timeout=8)
+
+def load_reference_photo(data,query):
+    for photo, _credit in list(commons_photo_entries(data,query))[:3]:
+        try:
+            content=request(photo["url"],hosts=COMMONS_IMAGE_HOSTS,limit=450_000,timeout=8,accept="image/jpeg")
+            if content.startswith(b"\xff\xd8\xff"):
+                return photo, content
+        except PipelineError:
+            continue
+    return None, None
+
+def get_photo(candidate):
+    original = candidate.get("photo")
+    if isinstance(original, dict) and isinstance(original.get("url"), str):
+        try:
+            url = original["url"]
+            if urllib.parse.urlsplit(url).hostname == "static.pib.gov.in":
+                content=request(url,hosts={"static.pib.gov.in"},limit=450_000,timeout=8,accept="image/jpeg, image/png, image/webp")
+                if image_bytes(content):
+                    return None, content
+        except PipelineError:
+            # The first-party URL already passed the source fetch. Keep it rather
+            # than replace an original photo merely because it exceeds cache size.
+            return None, None
+        return None, None
+    queries=photo_queries(candidate)
+    for query in queries:
+        try:
+            data=query_commons({"generator":"search","gsrsearch":query+" filetype:bitmap","gsrnamespace":6,"gsrlimit":12})
+            selected=load_reference_photo(data,query)
+            if selected[0]:return selected
+        except (PipelineError, TypeError, ValueError, AttributeError):
+            continue
+    # Category listing uses a different Wikimedia backend from full-text search.
+    # Try the most relevant categories first; bounded to five independent lists.
+    categories=list(dict.fromkeys((q,cat) for q in queries for cat in PHOTO_CATEGORIES.get(q.lower(),())))[:5]
+    for query,category in categories:
+        try:
+            data=query_commons({"generator":"categorymembers","gcmtitle":"Category:"+category,"gcmtype":"file","gcmlimit":18})
+            selected=load_reference_photo(data,query)
+            if selected[0]:return selected
+        except (PipelineError, TypeError, ValueError, AttributeError):
+            continue
+    return None, None
+
+def image_bytes(content):
+    return isinstance(content,bytes) and (content.startswith(b"\xff\xd8\xff") or content.startswith(b"\x89PNG\r\n\x1a\n") or (content[:4]==b"RIFF" and content[8:12]==b"WEBP"))
+
+def prepare_photo(article,candidate):
+    # Don't let untrusted model output select a cover.
+    article.pop("coverPhoto",None)
+    photo,content=get_photo(candidate)
+    if photo:
+        article["coverPhoto"]=photo
+        print("Verified licensed reference photo selected.")
+    elif candidate.get("photo"):
+        print("Original source photo selected.")
+    else:
+        print("No suitable permitted photograph after multiple searches; saving without cover.")
+    return content, (photo or candidate.get("photo") or {}).get("url")
+
+def cache_photo(api,run_id,prepared):
+    content, source = prepared
+    if not image_bytes(content):
         return
     try:
-        proc=subprocess.run(["node","--experimental-strip-types","scripts/render-editorial-cover.mjs"],
-            input=json.dumps(spec),text=True,capture_output=True,timeout=20,check=True)
-        png=proc.stdout.strip()
-        if not png or len(png)>600_000:
-            raise PipelineError("publication_failed")
-        stored=api({"action":"store_cover","id":run_id,"image":png,"generatedKey":spec["key"]})
-        print("Generated editorial PNG:",str(stored.get("status","unavailable")))
-    except (OSError,ValueError,KeyError,subprocess.SubprocessError,PipelineError):
-        print("Optional editorial PNG unavailable; article remains saved.")
+        stored=api({"action":"store_cover","id":run_id,"image":base64.b64encode(content).decode("ascii"),"sourceUrl":source})
+        print("Social cover storage:",str(stored.get("status","unavailable")))
+    except PipelineError:
+        print("Optional cover storage unavailable; draft remains saved.")
 
 def manual_job(api, ai, request_id):
     if not re.fullmatch(r"[a-f0-9-]{36}", request_id):
@@ -612,21 +799,12 @@ def manual_job(api, ai, request_id):
         if reservation.get("mode")!="draft" or reservation.get("budget")!=DAILY_BUDGET or reservation.get("model")!=MODEL or reservation.get("maxCalls")!=MAX_CALLS:
             raise PipelineError("configuration")
         article=draft_and_verify(ai,reservation["candidate"])
+        image=prepare_photo(article,reservation["candidate"])
         result=api({"action":"manual_complete","id":request_id,"article":article})
         if result.get("status")!="draft":
             raise PipelineError("publication_failed")
         print("Manual draft saved:",result["title"],"; article ID:",result["articleId"],"; AI calls:",ai.budget.calls,"; estimated neurons:",ai.budget.reserved)
-        photo=reservation.get("candidate",{}).get("photo")
-        if isinstance(photo,dict) and isinstance(photo.get("url"),str):
-            try:
-                url=photo["url"]
-                if urllib.parse.urlsplit(url).hostname=="static.pib.gov.in":
-                    cover=request(url,hosts={"static.pib.gov.in"},limit=450_000,timeout=10,accept="image/jpeg, image/png, image/webp")
-                    if cover:
-                        api({"action":"store_cover","id":request_id,"image":base64.b64encode(cover).decode("ascii")})
-            except PipelineError:
-                print("Optional cover storage unavailable; draft remains saved.")
-        store_generated_cover(api,request_id,result)
+        cache_photo(api,request_id,image)
         return 0
     except PipelineError as e:
         try:api({"action":"manual_fail","id":request_id,"reason":e.code})
@@ -682,6 +860,7 @@ def run(force=False,request_id=None,manual_kind=None,category=None):
         if reservation.get("budget")!=DAILY_BUDGET or reservation.get("model")!=MODEL or reservation.get("maxCalls")!=MAX_CALLS:
             raise PipelineError("configuration")
         article=draft_and_verify(ai,reservation["candidate"])
+        image=prepare_photo(article,reservation["candidate"])
         result=api({"action":"complete","id":run_id,"article":article})
         if result.get("status") not in {"draft","published"}:
             raise PipelineError("publication_failed")
@@ -693,18 +872,7 @@ def run(force=False,request_id=None,manual_kind=None,category=None):
         print("Automation stopped safely: "+e.code)
         return 1
     print("Article saved: "+result["status"]+"; AI calls: "+str(ai.budget.calls)+"; conservative budget estimate: "+str(ai.budget.reserved))
-    photo=reservation.get("candidate",{}).get("photo")
-    if isinstance(photo,dict) and isinstance(photo.get("url"),str):
-        try:
-            cover_url=photo["url"]
-            if urllib.parse.urlsplit(cover_url).hostname=="static.pib.gov.in":
-                cover=request(cover_url,hosts={"static.pib.gov.in"},limit=450_000,timeout=10,accept="image/jpeg, image/png, image/webp")
-                if cover and (cover.startswith(b"\xff\xd8\xff") or cover.startswith(b"\x89PNG\r\n\x1a\n") or (cover[:4]==b"RIFF" and cover[8:12]==b"WEBP")):
-                    stored=api({"action":"store_cover","id":run_id,"image":base64.b64encode(cover).decode("ascii")})
-                    print("Social cover storage: "+str(stored.get("status","unavailable")))
-        except (PipelineError,ValueError):
-            print("Social cover storage unavailable; article remains saved.")
-    store_generated_cover(api,run_id,result)
+    cache_photo(api,run_id,image)
     if result["status"]=="published":
         notify(result,origin)
     return 0

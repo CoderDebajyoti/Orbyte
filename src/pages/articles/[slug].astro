@@ -15,7 +15,7 @@ import {
   getPublishedRelatedArticles,
 } from '../../lib/articles-repo';
 import { SITE } from '../../data/site';
-import { socialCoverPath } from '../../lib/social-metadata';
+import { socialCoverPath, commonsAttribution } from '../../lib/social-metadata';
 import { getD1Database } from '../../lib/db';
 import { generatedCoverAvailable } from '../../lib/social-cover-storage';
 import { generatedCoverKey, generatedPngPath, isGeneratedCoverPath } from '../../lib/generated-cover';
@@ -45,6 +45,7 @@ const hasSources = Boolean(
 const generatedReady=article&&isGeneratedCoverPath(article.coverImage)&&await generatedCoverAvailable(
   getD1Database(),article.id,generatedCoverKey(article.title,article.categorySlug,article.createdAt??article.publishedAt)
 );
+const coverCredit=article?commonsAttribution(article.coverImage,article.imageAttribution):null;
 const pageTitle = article
   ? `${article.title} — ${SITE.name}`
   : `Page Not Found — ${SITE.name}`;
@@ -155,7 +156,7 @@ const articleJsonLd: Record<string, unknown> | undefined = article
 
         {hasArticleCover(article) && (<figure class="article-cover">
           <img
-            src={article.coverImage}
+            src={socialCoverPath(article.slug,article.coverImage,article.updatedAt)}
             alt={article.coverAlt}
             width="800"
             height="450"
@@ -169,7 +170,7 @@ const articleJsonLd: Record<string, unknown> | undefined = article
               article.imageSourceType === 'ai-generated' &&
                 ' · Illustrative AI-generated image.'
             }
-            {article.imageAttribution && ` (${article.imageAttribution})`}
+            {coverCredit ? <> · {coverCredit.creator} · <a href={coverCredit.licenseUrl} target="_blank" rel="noopener noreferrer">{coverCredit.license}</a> · <a href={coverCredit.source} target="_blank" rel="noopener noreferrer">Original photograph</a></> : article.imageAttribution && ` (${article.imageAttribution})`}
           </figcaption>
         </figure>)}
 

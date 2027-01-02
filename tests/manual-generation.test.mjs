@@ -35,7 +35,7 @@ test('manual digest is real Orbyte generation, zero AI budget, draft-only even i
   const result=await completeManualGeneration(db,job.id,{format:'commit-metadata'},now);
   assert.equal(result.status,'draft');
   const a=sqlite.prepare('SELECT status,ai_assisted,cover_image,sections_json FROM articles WHERE id=?').get(result.articleId);
-  assert.equal(a.status,'draft');assert.equal(a.ai_assisted,0);assert.equal(a.cover_image,'generated');
+  assert.equal(a.status,'draft');assert.equal(a.ai_assisted,0);assert.equal(a.cover_image,'none');
   assert.match(a.sections_json,/React-Portfolio/);assert.match(a.sections_json,/Add admin article tools/);
   assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM article_sources WHERE article_id=? AND verified=1').get(result.articleId).n,2);
   await assert.rejects(completeManualGeneration(db,job.id,{format:'commit-metadata'},now),/manual_unavailable/);
@@ -122,4 +122,20 @@ test('legacy 1000-neuron reservations count their real amount against new 4500 c
   await assert.rejects(queueManualGeneration(db,'news','',after(3)),/manual_limit_or_busy/);
   assert.equal(sqlite.prepare("SELECT SUM(reserved_neurons) n FROM manual_generation_runs WHERE day_ist='2027-01-01'").get().n,1000+3*DAILY_NEURONS);
  }finally{sqlite.close()}
+});
+
+test('manual build digest saves a licensed reference photo at creation without AI',async()=>{
+  const {db,sqlite}=database();
+  const photo={url:'https://thumb.wikimedia.org/wikipedia/commons/thumb/9/90/A_Programmer%27s_Workstation.JPG/960px-A_Programmer%27s_Workstation.JPG',alt:"Reference photograph: a programmer's workstation",creator:'Bsmalley',license:'CC BY-SA 3.0',licenseUrl:'https://creativecommons.org/licenses/by-sa/3.0/',source:'https://commons.wikimedia.org/wiki/File:A_Programmer%27s_Workstation.JPG'};
+  try{
+    const job=await queueManualGeneration(db,'github-update','',now);
+    await claimManualGeneration(db,job.id,now);
+    await reserveManualGeneration(db,job.id,[digest()],now);
+    const result=await completeManualGeneration(db,job.id,{format:'commit-metadata',coverPhoto:photo},now);
+    const row=sqlite.prepare('SELECT cover_image,image_source_type,image_attribution,ai_assisted FROM articles WHERE id=?').get(result.articleId);
+    assert.equal(row.cover_image,photo.url);
+    assert.equal(row.image_source_type,'licensed');
+    assert.match(row.image_attribution,/Bsmalley/);assert.equal(row.ai_assisted,0);
+    assert.equal(result.generatedCover,undefined);
+  }finally{sqlite.close();}
 });

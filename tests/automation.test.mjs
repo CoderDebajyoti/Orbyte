@@ -6,7 +6,7 @@ import {clockKeys, getAutomationMode, setAutomationMode, reserveAutomation, comp
 import {getPublicActivity} from '../src/lib/public-activity.ts';
 import {hasArticleCover} from '../src/data/articles.ts';
 import {handleAutomation} from '../src/lib/admin/automation-http.ts';
-import {storedCoverResponse, decodeStoredCover} from '../src/lib/social-cover-storage.ts';
+import {storedCoverResponse, decodeStoredCover, storeAutomatedCover} from '../src/lib/social-cover-storage.ts';
 function database(){
   const sqlite=new DatabaseSync(':memory:');
   for(const m of ['0001_initial_schema.sql','0002_article_kind.sql','0003_automation.sql','0005_social_covers.sql','0007_ist_schedule_quota.sql']) sqlite.exec(readFileSync(new URL('../migrations/'+m,import.meta.url),'utf8'));
@@ -249,4 +249,36 @@ test('migration 0007 retains historical reservations, status and article links w
   assert.equal(db.prepare('SELECT COUNT(*) n FROM automation_runs').get().n,2);
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
  }finally{db.close();}
+});
+
+test('automatic news persists a licensed source photograph before caching; arbitrary hosts or attribution rejected',async()=>{
+  const photo={url:'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/Server_racks.jpg/960px-Server_racks.jpg',alt:'Reference photograph: server racks',creator:'Example photographer',license:'CC BY 4.0',licenseUrl:'https://creativecommons.org/licenses/by/4.0/',source:'https://commons.wikimedia.org/wiki/File:Server_racks.jpg'};
+  const {db,sqlite}=database();
+  try {
+    await setAutomationMode(db,'draft');
+    const run=await reserveAutomation(db,[source()],now);
+    const draft=await completeAutomation(db,run.id,{...valid,coverPhoto:photo},now);
+    assert.equal(draft.generatedCover,undefined);
+    const record=sqlite.prepare('SELECT cover_image,image_source_type,image_attribution FROM articles WHERE id=?').get(draft.articleId);
+    assert.equal(record.cover_image,photo.url);
+    assert.equal(record.image_source_type,'licensed');
+    assert.match(record.image_attribution,/CC BY 4.0/);
+    assert.match(record.image_attribution,/commons.wikimedia.org/);
+    const jpeg=Buffer.from([255,216,255,16,255,217]).toString('base64');
+    assert.equal((await storeAutomatedCover(db,run.id,jpeg,now,undefined,photo.url.replace('Server_racks','Different'))).status,'no_approved_cover');
+    assert.equal((await storeAutomatedCover(db,run.id,jpeg,now,undefined,photo.url)).status,'cover_stored');
+    const response=await storedCoverResponse(db,draft.articleId,photo.url);
+    assert.equal(response.headers.get('content-type'),'image/jpeg');
+    assert.deepEqual([...new Uint8Array(await response.arrayBuffer())],[...Buffer.from(jpeg,'base64')]);
+  }finally{sqlite.close();}
+  for(const invalid of [{...photo,url:photo.url.replace('thumb.wikimedia.org','example.org')},{...photo,license:'CC BY-NC 4.0'},{...photo,source:'https://commons.wikimedia.org/wiki/File:Wrong.jpg'}]){
+    const {db,sqlite}=database();
+    try{
+      await setAutomationMode(db,'draft');
+      const run=await reserveAutomation(db,[source()],now);
+      const draft=await completeAutomation(db,run.id,{...valid,coverPhoto:invalid},now);
+      assert.equal(sqlite.prepare('SELECT cover_image FROM articles WHERE id=?').get(draft.articleId).cover_image,'none');
+      assert.equal(draft.generatedCover,undefined);
+    }finally{sqlite.close();}
+  }
 });

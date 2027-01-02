@@ -6,6 +6,7 @@ import {
   type Article,
 } from '../data/articles';
 import AiDisclosure from './AiDisclosure.astro';
+import { socialCoverPath, commonsAttribution } from '../lib/social-metadata';
 
 interface Props {
   article: Article;
@@ -14,6 +15,7 @@ interface Props {
 const { article } = Astro.props;
 const articleUrl = getArticleUrl(article.slug);
 const readingTime = calculateReadingTime(article);
+const credit = commonsAttribution(article.coverImage,article.imageAttribution);
 ---
 
 <section id="featured-article" class="featured-section" aria-label="Primary article">
@@ -38,7 +40,7 @@ const readingTime = calculateReadingTime(article);
 
     {hasArticleCover(article) && (<a href={articleUrl} class="featured-card__media" tabindex="-1" aria-hidden="true">
       <img
-        src={article.coverImage}
+        src={socialCoverPath(article.slug,article.coverImage,article.updatedAt)}
         alt={article.coverAlt}
         width="800"
         height="450"
@@ -47,7 +49,7 @@ const readingTime = calculateReadingTime(article);
         referrerpolicy="no-referrer"
       />
     </a>)}
-    {hasArticleCover(article) && (article.imageAttribution || article.imageSourceType === "ai-generated") && <p class="cover-credit">{article.imageSourceType === "ai-generated" ? "AI-generated image. " : ""}{article.imageAttribution}</p>}
+    {hasArticleCover(article) && (article.imageAttribution || article.imageSourceType === "ai-generated") && <p class="cover-credit">{article.imageSourceType === "ai-generated" ? "AI-generated image. " : ""}{credit ? <>{credit.creator} · <a href={credit.licenseUrl} target="_blank" rel="noopener noreferrer">{credit.license}</a> · <a href={credit.source} target="_blank" rel="noopener noreferrer">Photo source</a></> : article.imageAttribution}</p>}
 
     <div class="featured-card__meta">
       <time datetime={article.publishedAt}>

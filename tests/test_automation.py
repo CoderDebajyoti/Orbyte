@@ -93,7 +93,7 @@ class AutomationTests(unittest.TestCase):
         env={"ORBYTE_AUTOMATION_ENABLED":"true","ORBYTE_AI_FREE_ONLY":"true","ORBYTE_PUBLIC_ORIGIN":"https://orbyte.example.org","ORBYTE_AUTOMATION_SECRET":"s"*43,"CF_AI_ACCOUNT_ID":"a"*32,"CF_AI_TOKEN":"fake-token"}
         candidate={"kind":"news","title":"Example source","evidence":EVIDENCE}
         calls=[{"status":"no_fresh_source"},{"status":"reserved","id":"test-run","budget":daily.DAILY_BUDGET,"model":daily.MODEL,"maxCalls":daily.MAX_CALLS,"candidate":candidate},{"status":"draft","slug":"example","title":"Example draft"}]
-        with patch.dict(os.environ,env,clear=True),patch.object(daily,"json_request",side_effect=calls) as api,patch.object(daily,"github_candidates",return_value=[]),patch.object(daily,"news_candidates",return_value=[candidate]),patch.object(daily,"draft_and_verify",return_value={"verified":True}) as generate,patch.object(daily,"notify") as email:
+        with patch.dict(os.environ,env,clear=True),patch.object(daily,"json_request",side_effect=calls) as api,patch.object(daily,"github_candidates",return_value=[]),patch.object(daily,"news_candidates",return_value=[candidate]),patch.object(daily,"draft_and_verify",return_value={"verified":True}) as generate,patch.object(daily,"get_photo",return_value=(None,None)),patch.object(daily,"notify") as email:
             self.assertEqual(daily.run(True),0)
             self.assertEqual(api.call_count,3)
             generate.assert_called_once()
@@ -179,5 +179,37 @@ class AutomationTests(unittest.TestCase):
             self.assertEqual(daily.run(True),0)
             self.assertEqual(api.call_args_list[-1].kwargs["payload"]["action"],"store_cover")
             self.assertEqual(api.call_args_list[-1].kwargs["payload"]["image"],"/9j/AA==")
+
+    def test_commons_photo_validation_and_search_fallback(self):
+        import copy
+        url="https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Server_racks.jpg/1000px-Server_racks.jpg"
+        source="https://commons.wikimedia.org/wiki/File:Server_racks.jpg"
+        good={"title":"File:Server racks.jpg","imageinfo":[{"mime":"image/jpeg","width":2000,"height":1200,"thumburl":url,"descriptionurl":source,"metadata":[{"name":"Make","value":"Canon"}],"extmetadata":{k:{"value":v} for k,v in {"LicenseShortName":"CC BY 4.0","LicenseUrl":"https://creativecommons.org/licenses/by/4.0/","Artist":"Example photographer","ImageDescription":"Photograph of server racks in a data center","Categories":"Data centers|Photographs"}.items()}}]}
+        data={"query":{"pages":[good]}}
+        photos=list(daily.commons_photo_entries(data,"server racks"))
+        self.assertEqual(len(photos),1)
+        self.assertEqual(photos[0][0]["source"],source)
+        self.assertIn("CC BY 4.0",photos[0][1])
+        for changed in ("license","generated","irrelevant","host","restrictions"):
+            bad=copy.deepcopy(good)
+            info=bad["imageinfo"][0]
+            if changed=="license":info["extmetadata"]["LicenseShortName"]["value"]="CC BY-NC 4.0"
+            elif changed=="generated":info["extmetadata"]["ImageDescription"]["value"]="AI-generated illustration of server racks"
+            elif changed=="host":info["thumburl"]=url.replace("upload.wikimedia.org","evil.example")
+            elif changed=="restrictions":info["extmetadata"]["Restrictions"]={"value":"Personality rights"}
+            else:bad["title"]="File:Landscape.jpg";info["extmetadata"]["ImageDescription"]["value"]="Mountain photograph";info["extmetadata"]["Categories"]["value"]="Nature"
+            self.assertEqual(list(daily.commons_photo_entries({"query":{"pages":[bad]}},"server racks")),[])
+        candidate={"kind":"github-update","title":"Build digest","evidence":"Cloudflare changes and data center infrastructure","categorySlug":"cloud-devops"}
+        with patch.object(daily,"json_request",side_effect=[daily.PipelineError("source_unavailable"),{},data]) as search,patch.object(daily,"request",return_value=b"\xff\xd8\xffsample"):
+            article={"format":"commit-metadata","coverPhoto":{"url":"https://untrusted.example/fake"}}
+            stored=daily.prepare_photo(article,candidate)
+            self.assertEqual(search.call_count,3)
+            self.assertEqual(article["coverPhoto"]["url"],url)
+            self.assertEqual(stored,(b"\xff\xd8\xffsample",url))
+        with patch.object(daily,"json_request",side_effect=daily.PipelineError("source_unavailable")) as search:
+            article={"verified":True}
+            self.assertEqual(daily.prepare_photo(article,candidate),(None,None))
+            self.assertNotIn("coverPhoto",article)
+            self.assertGreaterEqual(search.call_count,3)
 
 if __name__=="__main__":unittest.main()

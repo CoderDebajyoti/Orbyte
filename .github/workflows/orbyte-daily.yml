@@ -37,8 +37,6 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Install local editorial cover renderer
-        run: npm ci --no-audit --no-fund
       - name: Run bounded editorial pipeline
         env:
           ORBYTE_AUTOMATION_ENABLED: ${{ vars.ORBYTE_AUTOMATION_ENABLED }}

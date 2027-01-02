@@ -34,7 +34,7 @@ export async function handleAutomation(request:Request,db:D1Database|null,secret
     if(data.action==='manual_complete')return json(await completeManualGeneration(db,data.id,data.article,now));
     if(data.action==='manual_fail')return json(await failManualGeneration(db,data.id,data.reason,now));
     if(data.action==='complete')return json(await completeAutomation(db,data.id,data.article,now));
-    if(data.action==='store_cover')return json(await storeAutomatedCover(db,data.id,data.image,now,data.generatedKey));
+    if(data.action==='store_cover')return json(await storeAutomatedCover(db,data.id,data.image,now,data.generatedKey,data.sourceUrl));
     if(data.action==='fail')return json(await failAutomation(db,data.id,data.reason,now));
     return json({error:'invalid_action'},400);
   }catch(e){
