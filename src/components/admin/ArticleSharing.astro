@@ -1,18 +1,25 @@
 ---
 import { tryGetAuthConfig } from '../../lib/auth/config.ts';
-import { articleShareLinks } from '../../lib/admin/share.ts';
-interface Props { article: { slug: string; title: string; status: string; excerpt?: string } }
+import { articleShareLinks, linkedinPhotoCaption } from '../../lib/admin/share.ts';
+import { allowedSourceCover } from '../../lib/social-metadata.ts';
+import { COVER_OPTIONS } from '../../lib/admin/articles.ts';
+interface Props { article: { id:string; slug: string; title: string; status: string; excerpt?: string; cover_image:string; image_attribution:string|null; is_demonstration:number } }
 const { article } = Astro.props;
 const links = articleShareLinks(tryGetAuthConfig()?.appOrigin, article);
+const localImage=!article.is_demonstration&&COVER_OPTIONS.includes(article.cover_image)&&article.cover_image.startsWith('/images/')?article.cover_image:'';
+const photoPath=!article.is_demonstration&&(article.cover_image==='generated'||allowedSourceCover(article.cover_image)&&article.image_attribution)?'/api/admin/articles/'+encodeURIComponent(article.id)+'/share-cover':localImage;
+const photoCaption=links?linkedinPhotoCaption(article.title,article.excerpt??'',links.articleUrl,article.image_attribution??(article.cover_image==='generated'?'Orbyte original editorial graphic (not a photograph)':'')):'';
+const feedUrl='https://www.linkedin.com/feed/';
+
 ---
 {article.status === 'published' && (
   <section class="sharing" id="sharing" aria-labelledby="sharing-title">
     <h2 id="sharing-title">Share article</h2>
-    <p class="hint">Share to X, LinkedIn or WhatsApp. LinkedIn copies the full caption (including the URL) before opening the composer. Paste it before posting.</p>
+    <p class="hint">Share to X, LinkedIn or WhatsApp. LinkedIn copies the caption and downloads the actual cover for a photo post when available. In LinkedIn, start a post, attach the downloaded cover and paste the caption.</p>
     <div class="share-actions">
       {links ? <>
         <a class="admin-button" href={links.x} target="_blank" rel="noopener noreferrer">Share to X</a>
-        <a class="admin-button" id="share-linkedin" href={links.linkedin} target="_blank" rel="noopener noreferrer">Share to LinkedIn</a>
+        <a class="admin-button" id="share-linkedin" data-photo-path={photoPath} data-slug={article.slug} data-photo-caption={photoCaption} data-feed-url={feedUrl} href={links.linkedin} target="_blank" rel="noopener noreferrer">Share to LinkedIn</a>
         <a class="admin-button" href={links.whatsapp} target="_blank" rel="noopener noreferrer">Share on WhatsApp</a>
       </> : <>
         <button type="button" disabled>Share to X</button>
@@ -22,10 +29,11 @@ const links = articleShareLinks(tryGetAuthConfig()?.appOrigin, article);
     </div>
     {links && <>
       <p id="share-copy-status" class="hint" role="status"></p>
+      <a class="admin-button" id="linkedin-open-after-copy" href={feedUrl} target="_blank" rel="noopener noreferrer" hidden>Open LinkedIn to attach photo</a>
       <div class="share-caption" id="linkedin-copy-fallback" hidden>
       <label for="linkedin-caption">LinkedIn caption</label>
       <textarea id="linkedin-caption" readonly rows="5">{links.linkedinCaption}</textarea>
-      <a class="admin-button" href={links.linkedin} target="_blank" rel="noopener noreferrer">Continue to LinkedIn after copying</a>
+      <a class="admin-button" id="linkedin-continue" href={links.linkedin} target="_blank" rel="noopener noreferrer">Continue to LinkedIn after copying</a>
       </div>
     </>}
     {!links && <p class="hint">Sharing is available after deployment with the public HTTPS site address. Localhost is not a public article link.</p>}
@@ -36,12 +44,37 @@ const links = articleShareLinks(tryGetAuthConfig()?.appOrigin, article);
   const fallback = document.querySelector<HTMLElement>('#linkedin-copy-fallback');
   const caption = document.querySelector<HTMLTextAreaElement>('#linkedin-caption');
   const status = document.querySelector<HTMLElement>('#share-copy-status');
+  const continueLink=document.querySelector<HTMLAnchorElement>('#linkedin-continue');
+  const openAfterCopy=document.querySelector<HTMLAnchorElement>('#linkedin-open-after-copy');
+  let sharing=false;
+  async function downloadLinkedInPhoto(path:string,slug:string){
+    const res=await fetch(path,{credentials:'same-origin',redirect:'error'});
+    if(!res.ok)throw new Error('Cover unavailable');
+    let blob=await res.blob();
+    if(!blob.size||blob.size>3_000_000||!['image/jpeg','image/png','image/webp','image/svg+xml'].includes(blob.type.split(';')[0]))throw new Error('Unsupported cover');
+    if(!['image/jpeg','image/png'].includes(blob.type)){
+      const object=URL.createObjectURL(blob);
+      try{
+        const image=new Image();image.src=object;await image.decode();
+        const scale=Math.min(1,2000/Math.max(image.naturalWidth,image.naturalHeight));
+        const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+        const ctx=canvas.getContext('2d');if(!ctx)throw new Error('Image conversion unavailable');
+        ctx.drawImage(image,0,0,canvas.width,canvas.height);
+        blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(new Error('Image conversion failed')),'image/png'));
+      }finally{URL.revokeObjectURL(object);}
+    }
+    const object=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=object;a.download=slug.slice(0,100)+'-cover.'+(blob.type==='image/jpeg'?'jpg':'png');document.body.append(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(object),60000);
+  }
   shareLink?.addEventListener('click', async (event) => {
     if (!caption || !status || !shareLink) return;
     // Cancel the default new-tab navigation until the clipboard operation completes.
     event.preventDefault();
-    const url = shareLink.href;
-    const text = caption.value;
+    if(sharing)return;sharing=true;if(openAfterCopy)openAfterCopy.hidden=true;
+    const url = shareLink.href, photoPath=shareLink.dataset.photoPath??'';
+    const linkOnlyText=caption.value;
+    const text=photoPath?shareLink.dataset.photoCaption??linkOnlyText:linkOnlyText;
+    caption.value=text;
     let copied = false;
     try {
       if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
@@ -55,18 +88,36 @@ const links = articleShareLinks(tryGetAuthConfig()?.appOrigin, article);
       caption.setSelectionRange(0, text.length);
       try { copied = document.execCommand('copy'); } catch { copied = false; }
     }
-    if (copied) {
-      if (fallback) fallback.hidden = true;
-      status.textContent = 'Full caption copied. Paste it into LinkedIn before posting.';
-      // Same-tab navigation avoids popup-blocking after the awaited clipboard operation.
+    if(copied){
+      if(fallback)fallback.hidden=true;
+      if(photoPath){
+        try{
+          status.textContent='Caption copied. Preparing your cover download…';
+          await downloadLinkedInPhoto(photoPath,shareLink.dataset.slug??'orbyte');
+          status.textContent='Caption copied; cover download started. Open LinkedIn, start a photo post, attach the file from Downloads and paste the caption.';
+          if(openAfterCopy){openAfterCopy.href=shareLink.dataset.feedUrl!;openAfterCopy.textContent='Open LinkedIn to attach photo';openAfterCopy.hidden=false;}
+          sharing=false;
+          return;
+        }catch{
+          status.textContent='Caption copied, but actual cover could not be downloaded. You can still share the article link.';
+          if(openAfterCopy){openAfterCopy.href=url;openAfterCopy.textContent='Continue to LinkedIn (link only)';openAfterCopy.hidden=false;}
+          sharing=false;
+          return;
+        }
+      }
+      status.textContent='Full caption copied. Paste it into LinkedIn before posting.';
       window.location.assign(url);
     } else {
       if (fallback) fallback.hidden = false;
       caption.focus();
       caption.select();
       caption.setSelectionRange(0, text.length);
-      status.textContent = 'Clipboard is unavailable. Copy the selected caption manually, then continue to LinkedIn.';
+      if(photoPath){
+        try{await downloadLinkedInPhoto(photoPath,shareLink.dataset.slug??'orbyte');if(continueLink){continueLink.href=shareLink.dataset.feedUrl!;continueLink.textContent='Open LinkedIn to attach photo';}status.textContent='Cover download started. Copy the selected caption manually, then attach the photo in LinkedIn.';}
+        catch{status.textContent='Cover download unavailable. Copy the caption manually and continue to share the link.';}
+      }else status.textContent = 'Clipboard is unavailable. Copy the selected caption manually, then continue to LinkedIn.';
     }
+    sharing=false;
   });
 </script>
 <style>
@@ -75,5 +126,6 @@ const links = articleShareLinks(tryGetAuthConfig()?.appOrigin, article);
 .share-actions button:disabled{opacity:.55;cursor:not-allowed}
 .sharing .hint{margin-top:.5rem}
 .share-caption{margin-top:1rem}
+.sharing [hidden]{display:none!important}
 .share-caption textarea{display:block;width:100%;margin-top:.45rem;box-sizing:border-box;resize:vertical}
 </style>

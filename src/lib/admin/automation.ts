@@ -57,7 +57,7 @@ const text=(x:unknown,max:number,min=1):string=>{
   return s;
 };
 const clean=(s:string)=>s.replace(/\s+/gu,' ').trim();
-const HOSTS:Record<string,string>={'pib.gov.in':'Press Information Bureau','www.pib.gov.in':'Press Information Bureau','github.blog':'GitHub Blog','blog.cloudflare.com':'Cloudflare Blog','huggingface.co':'Hugging Face','devblogs.microsoft.com':'Microsoft Developer Blogs','www.nasa.gov':'NASA','nasa.gov':'NASA','arxiv.org':'arXiv (preprint)','www.arxiv.org':'arXiv (preprint)'};
+const HOSTS:Record<string,string>={'pib.gov.in':'Press Information Bureau','www.pib.gov.in':'Press Information Bureau','github.blog':'GitHub Blog','blog.cloudflare.com':'Cloudflare Blog','huggingface.co':'Hugging Face','devblogs.microsoft.com':'Microsoft Developer Blogs','www.nasa.gov':'NASA','nasa.gov':'NASA','arxiv.org':'arXiv (preprint)','www.arxiv.org':'arXiv (preprint)', 'www.cisa.gov':'CISA','cisa.gov':'CISA','www.nist.gov':'NIST','nist.gov':'NIST','www.ncsc.gov.uk':'UK NCSC','ncsc.gov.uk':'UK NCSC','blog.talosintelligence.com':'Cisco Talos','blog.mozilla.org':'Mozilla Security','security.googleblog.com':'Google Security Blog','blog.python.org':'Python Software Foundation','aws.amazon.com':'AWS News Blog','kubernetes.io':'Kubernetes Blog','www.cncf.io':'CNCF','cncf.io':'CNCF','blogs.nvidia.com':'NVIDIA Blog','www.esa.int':'ESA','esa.int':'ESA','news.mit.edu':'MIT News','www.ycombinator.com':'Y Combinator','ycombinator.com':'Y Combinator'};
 export function clockKeys(now:Date){
   const local=new Date(now.getTime()+330*60000);
   const day=local.toISOString().slice(0,10);
@@ -76,6 +76,10 @@ export function normalizeSource(raw:string,kind:Kind){
   if(!HOSTS[u.hostname]||u.pathname==='/')return fail('invalid_source');
   if((u.hostname==='arxiv.org'||u.hostname==='www.arxiv.org')&&!u.pathname.startsWith('/abs/'))return fail('invalid_source');
   if(u.hostname==='huggingface.co'&&!u.pathname.startsWith('/blog/'))return fail('invalid_source');
+  if(u.hostname==='aws.amazon.com'&&!u.pathname.startsWith('/blogs/aws/'))return fail('invalid_source');
+  if(u.hostname==='kubernetes.io'&&!u.pathname.startsWith('/blog/'))return fail('invalid_source');
+  if(u.hostname==='blog.mozilla.org'&&!u.pathname.startsWith('/security/'))return fail('invalid_source');
+  if(['www.ycombinator.com','ycombinator.com'].includes(u.hostname)&&!u.pathname.startsWith('/blog/'))return fail('invalid_source');
   for(const key of [...u.searchParams.keys()])if(/^utm_|^fbclid$|^gclid$/i.test(key))u.searchParams.delete(key);
   u.searchParams.sort();
   return u.href;

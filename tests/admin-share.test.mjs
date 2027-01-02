@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { articleShareLinks } from '../src/lib/admin/share.ts';
+import { articleShareLinks, linkedinPhotoCaption } from '../src/lib/admin/share.ts';
 const article={slug:'ai-news',title:'AI & robotics #1',status:'published',excerpt:'An update on practical AI and robotics research.'};
 test('manual composers contain only a public URL and correctly encoded title',()=>{
   const links=articleShareLinks('https://orbyte.example.org',article);
@@ -27,9 +27,17 @@ test('X caption preserves title and clips description within a conservative budg
   assert.ok(links.linkedinCaption.includes('Research update '.repeat(99)));
 });
 
-test('WhatsApp share opens the recipient chooser with full title, summary and URL',()=>{
+test('WhatsApp share opens the recipient chooser with headline and URL only',()=>{
   const links=articleShareLinks('https://orbyte.example.org',article);
   const wa=new URL(links.whatsapp);
   assert.equal(wa.hostname,'wa.me');assert.equal(wa.pathname,'/');
-  assert.equal(wa.searchParams.get('text'),article.title+'\n\n'+article.excerpt+'\n\n'+links.articleUrl);
+  assert.equal(wa.searchParams.get('text'),article.title+'\n\n'+links.articleUrl);
+  assert.ok(!wa.searchParams.get('text').includes(article.excerpt));
+});
+
+test('LinkedIn detached photo post keeps caption, image attribution and public URL',()=>{
+ const caption=linkedinPhotoCaption('Headline','Short summary','https://orbyte.example.org/articles/a','Photographer · CC BY 4.0 · https://commons.wikimedia.org/wiki/File:Example.jpg');
+ assert.ok(caption.includes('Image credit: Photographer'));
+ assert.ok(caption.includes('Short summary'));
+ assert.ok(caption.endsWith('https://orbyte.example.org/articles/a'));
 });

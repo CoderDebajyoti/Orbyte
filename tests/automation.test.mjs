@@ -282,3 +282,11 @@ test('automatic news persists a licensed source photograph before caching; arbit
     }finally{sqlite.close();}
   }
 });
+
+test('new first-party source hosts normalize without relaxing origin/path guard',async()=>{
+  const {normalizeSource}=await import('../src/lib/admin/automation.ts');
+  for(const url of ['https://www.ncsc.gov.uk/news/example','https://blog.talosintelligence.com/update/','https://www.nist.gov/news-events/news/2026/12/example','https://aws.amazon.com/blogs/aws/example/','https://kubernetes.io/blog/2026/12/31/example/','https://news.mit.edu/2026/example','https://blogs.nvidia.com/blog/example','https://www.esa.int/articles/example','https://www.ycombinator.com/blog/example'])assert.equal(normalizeSource(url,'news'),url);
+  assert.throws(()=>normalizeSource('https://blog.talosintelligence.com.evil.example/a','news'));
+  assert.throws(()=>normalizeSource('https://aws.amazon.com/account','news'));
+  assert.throws(()=>normalizeSource('https://kubernetes.io/docs/example','news'));
+});

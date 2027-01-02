@@ -37,6 +37,11 @@ export function articleShareLinks(origin: string | undefined, article: ShareArti
   const linkedin = new URL('https://www.linkedin.com/sharing/share-offsite/');
   linkedin.searchParams.set('url', articleUrl);
   const whatsapp = new URL('https://wa.me/');
-  whatsapp.searchParams.set('text', linkedinCaption);
+  whatsapp.searchParams.set('text', [title,articleUrl].filter(Boolean).join('\n\n'));
   return { articleUrl, x: x.href, linkedin: linkedin.href, linkedinCaption, whatsapp: whatsapp.href };
+}
+
+/** Preserve the article URL in a photo-post caption and attribute a detached cover. */
+export function linkedinPhotoCaption(title:string,description:string,articleUrl:string,credit:string){
+  return [clean(title),clean(description),clean(credit)?'Image credit: '+clean(credit):'',articleUrl].filter(Boolean).join('\n\n');
 }

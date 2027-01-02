@@ -212,4 +212,30 @@ class AutomationTests(unittest.TestCase):
             self.assertNotIn("coverPhoto",article)
             self.assertGreaterEqual(search.call_count,3)
 
+    def test_manual_category_preserves_hybrid_security_sources_and_rejects_stale_items(self):
+        feed=f'''<rss><channel>
+        <item><title>Artificial intelligence security research</title><link>https://blog.talosintelligence.com/security-research/</link><pubDate>Tue, 29 Dec 2026 07:00:00 GMT</pubDate><description>{EVIDENCE} This security research is intended for defensive purposes.</description></item>
+        <item><title>Artificial intelligence security old research</title><link>https://blog.talosintelligence.com/old/</link><pubDate>Tue, 1 Dec 2026 07:00:00 GMT</pubDate><description>{EVIDENCE}</description></item>
+        <item><title>Cybersecurity research on unapproved host</title><link>https://evil.example/article</link><pubDate>Tue, 29 Dec 2026 07:00:00 GMT</pubDate><description>{EVIDENCE}</description></item>
+        </channel></rss>'''.encode()
+        selected=daily.feed_candidates(feed,{"blog.talosintelligence.com"},"Cisco Talos",NOW,"cybersecurity")
+        self.assertEqual(len(selected),1)
+        self.assertEqual(selected[0]["categorySlug"],"cybersecurity")
+        self.assertEqual(selected[0]["publisher"],"Cisco Talos")
+
+    def test_new_official_feeds_cover_every_category_and_limit_category_search(self):
+        topics=set(daily.FEED_TOPICS.values())
+        self.assertTrue({"cybersecurity","ai-machine-learning","cloud-devops","software-engineering","robotics-drones","semiconductors-hardware","space-research"}.issubset(topics))
+        urls=[f[0] for f in daily.FEEDS]
+        self.assertEqual(len(urls),len(set(urls)))
+        self.assertIn("https://rss.arxiv.org/rss/cs.CR",urls)
+        self.assertIn("https://news.mit.edu/rss/topic/innovation",urls)
+        self.assertIn("https://www.ycombinator.com/blog/rss",urls)
+        with patch.object(daily,"pib_candidates",return_value=[]),patch.object(daily,"request",return_value=b"<rss/>") as req:
+            self.assertEqual(daily.news_candidates(NOW,"cybersecurity"),[])
+            visited=[call.args[0] for call in req.call_args_list]
+            self.assertIn("https://rss.arxiv.org/rss/cs.CR",visited)
+            self.assertNotIn("https://rss.arxiv.org/rss/cs.RO",visited)
+            self.assertNotIn("https://aws.amazon.com/blogs/aws/feed/",visited)
+
 if __name__=="__main__":unittest.main()
