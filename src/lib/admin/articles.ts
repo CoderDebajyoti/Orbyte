@@ -174,6 +174,8 @@ export async function prepareAdminArticleSave(db:D1Database,form:ArticleForm,int
     ?db.prepare('UPDATE articles SET slug=?,title=?,subtitle=?,excerpt=?,category_slug=?,category_name=?,region_focus=?,status=?,article_kind=?,featured=?,cover_image=?,cover_alt=?,image_source_type=?,image_attribution=?,sections_json=?,ai_assisted=?,is_demonstration=?,published_at=?,updated_at=? WHERE id=?').bind(...values,articleId)
     :db.prepare('INSERT INTO articles (slug,title,subtitle,excerpt,category_slug,category_name,region_focus,status,article_kind,featured,cover_image,cover_alt,image_source_type,image_attribution,sections_json,ai_assisted,is_demonstration,published_at,updated_at,id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(...values,articleId);
   const statements=[statement,db.prepare('DELETE FROM article_sources WHERE article_id=?').bind(articleId)];
+  // A manually selected different cover must not leave an unused cached image.
+  if(existing&&existing.row.cover_image!==v.cover)statements.push(db.prepare('DELETE FROM article_social_covers WHERE article_id=?').bind(articleId));
   for(const [i,s] of v.sources.entries()){
     const previous=existing?.sources.find(p=>p.title===s.title&&p.publisher===s.publisher&&httpUrl(p.url)===s.url);
     statements.push(db.prepare('INSERT INTO article_sources (id,article_id,title,publisher,url,published_at,display_date,verified,sort_order) VALUES (?,?,?,?,?,?,?,?,?)')
