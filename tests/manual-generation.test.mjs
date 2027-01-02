@@ -63,7 +63,7 @@ test('manual workflow dispatch has fixed repository and id, no automatic retry',
   const j=await queueManualGeneration(db,'news','ai-machine-learning',now);
   let calls=0;
   const r=await dispatchManualGeneration(db,j,'github_pat_test',async(url,init)=>{
-    calls++;assert.equal(url,'https://api.github.com/repos/CoderDebajyoti/Orbyte/actions/workflows/orbyte-daily.yml/dispatches');assert.equal(init.redirect,'error');assert.equal(JSON.parse(init.body).inputs.manual_request_id,j.id);return new Response(null,{status:204});
+    calls++;assert.equal(url,'https://api.github.com/repos/CoderDebajyoti/Orbyte/actions/workflows/orbyte-daily.yml/dispatches');assert.equal(init.redirect,'manual');assert.equal(JSON.parse(init.body).inputs.manual_request_id,j.id);return new Response(null,{status:204});
   });
   assert.equal(r.status,'queued');assert.equal(calls,1);
   await failManualGeneration(db,j.id,'source_unavailable',now);
@@ -138,4 +138,17 @@ test('manual build digest saves a licensed reference photo at creation without A
     assert.match(row.image_attribution,/Bsmalley/);assert.equal(row.ai_assisted,0);
     assert.equal(result.generatedCover,undefined);
   }finally{sqlite.close();}
+});
+
+test('dispatch rejects redirects without forwarding PAT and records sanitized GitHub status',async()=>{
+ const {db,sqlite}=database();
+ try{
+  const time=new Date('2027-01-02T12:00:00Z');
+  let j=await queueManualGeneration(db,'news',null,time), calls=0;
+  await assert.rejects(dispatchManualGeneration(db,j,'github_pat_test',async(url,init)=>{calls++;assert.equal(init.redirect,'manual');return new Response(null,{status:302,headers:{Location:'https://example.com/untrusted'}});}),/dispatch_redirect/);
+  assert.equal(calls,1);assert.equal((await getManualRun(db,j.id)).error_code,'dispatch_redirect');
+  j=await queueManualGeneration(db,'news',null,new Date(time.getTime()+31*60000));
+  await assert.rejects(dispatchManualGeneration(db,j,'github_pat_test',async()=>{calls++;return new Response('private remote body',{status:403});}),/dispatch_http_403/);
+  assert.equal(calls,2);assert.equal((await getManualRun(db,j.id)).error_code,'dispatch_http_403');
+ }finally{sqlite.close()}
 });

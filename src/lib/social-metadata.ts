@@ -71,7 +71,7 @@ export async function fetchSourceCover(raw: string, fetcher: typeof fetch = fetc
   const source = allowedSourceCover(raw);
   if (!source) return null;
   try {
-    const response = await fetcher(source.href, { redirect: 'error', signal: AbortSignal.timeout(6000), headers: { Accept: 'image/jpeg,image/png,image/webp' } });
+    const response = await fetcher(source.href, { redirect: 'manual', signal: AbortSignal.timeout(6000), headers: { Accept: 'image/jpeg,image/png,image/webp' } });
     const mime = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
     if (!response.ok || !response.body || !['image/jpeg','image/png','image/webp'].includes(mime ?? '') ||
         Number(response.headers.get('content-length') ?? 0) > MAX_PREVIEW_BYTES) return null;

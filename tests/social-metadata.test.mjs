@@ -27,7 +27,7 @@ test('PIB social image is same-origin, while unrelated image URLs are not proxie
 test('PIB preview verifies MIME and bytes, bounds fetch, prohibits redirects',async()=>{
   const pib='https://static.pib.gov.in/WriteReadData/userfiles/image/photo.jpg';
   const image=await fetchPibCover(pib,async (url,opts)=>{
-    assert.equal(url,pib);assert.equal(opts.redirect,'error');
+    assert.equal(url,pib);assert.equal(opts.redirect,'manual');
     return new Response(new Uint8Array([255,216,255,0]),{headers:{'Content-Type':'image/jpeg'}});
   });
   assert.ok(image);assert.equal(image.headers.get('Content-Type'),'image/jpeg');
@@ -43,4 +43,10 @@ test('current attributed PIB photo resolves to a direct local JPG with explicit 
   const result=socialMetadata(page,undefined,local,'BRICS Communications Ministers Meeting');
   assert.equal(result.image,'https://orbyte.example.org'+local);
   assert.deepEqual(result.dimensions,{width:624,height:416,type:'image/jpeg'});
+});
+
+test('source cover redirect response is refused without following it',async()=>{
+ let calls=0;
+ const image=await fetchPibCover('https://static.pib.gov.in/WriteReadData/userfiles/image/photo.jpg',async(url,opts)=>{calls++;assert.equal(opts.redirect,'manual');return new Response(null,{status:302,headers:{Location:'https://example.com/untrusted'}});});
+ assert.equal(calls,1);assert.equal(image,null);
 });

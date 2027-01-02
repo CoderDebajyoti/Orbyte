@@ -49,7 +49,7 @@ function candidate(page:any,query:string,excluded:Set<string>){
 async function searchPages(params:Record<string,string>,fetcher:typeof fetch,signal:AbortSignal){
   const url=new URL('https://commons.wikimedia.org/w/api.php');
   url.search=new URLSearchParams({action:'query',...params,prop:'imageinfo',iiprop:'url|mime|size|extmetadata|metadata',iiurlwidth:'960',iiextmetadatalanguage:'en',format:'json',formatversion:'2',origin:'*'}).toString();
-  const response=await fetcher(url.href,{headers:{Accept:'application/json','Api-User-Agent':userAgent},redirect:'error',credentials:'omit',signal});
+  const response=await fetcher(url.href,{headers:{Accept:'application/json','Api-User-Agent':userAgent},redirect:'manual',credentials:'omit',signal});
   busy(response);
   if(!response.ok||!response.body||Number(response.headers.get('content-length')??0)>1_500_000)return [];
   const reader=response.body.getReader(), decoder=new TextDecoder();let body='',size=0;

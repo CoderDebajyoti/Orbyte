@@ -41,16 +41,24 @@ export async function queueManualGeneration(db:D1Database,kind:unknown,category:
 }
 export async function dispatchManualGeneration(db:D1Database,job:{id:string},token:string,fetcher:typeof fetch=fetch){
   if(!token||!/^github_pat_[A-Za-z0-9_]+$/.test(token))return fail('dispatch_not_configured',503);
+  // Explicitly reject redirect responses. Older Workers compatibility dates
+  // throw before sending a request with redirect:'error'. Never follow redirects
+  // carrying the repository-scoped PAT.
+  let failure='dispatch_failed';
   try{
     const response=await fetcher('https://api.github.com/repos/CoderDebajyoti/Orbyte/actions/workflows/orbyte-daily.yml/dispatches',{
-      method:'POST',redirect:'error',headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','Content-Type':'application/json','User-Agent':'Orbyte-manual-generation','X-GitHub-Api-Version':'2022-11-28'},body:JSON.stringify({ref:'main',inputs:{manual_request_id:job.id}}),signal:AbortSignal.timeout(12000)
+      method:'POST',redirect:'manual',headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','Content-Type':'application/json','User-Agent':'Orbyte-manual-generation','X-GitHub-Api-Version':'2022-11-28'},body:JSON.stringify({ref:'main',inputs:{manual_request_id:job.id}}),signal:AbortSignal.timeout(12000)
     });
-    if(!response.ok)throw new Error('dispatch_failed');
+    if(!response.ok){
+      // Store only a fixed, non-secret diagnostic status; never include the API body.
+      failure=response.status>=300&&response.status<400?'dispatch_redirect':[401,403,404,422,429].includes(response.status)?'dispatch_http_'+response.status:'dispatch_http_error';
+      throw new Error(failure);
+    }
     return {status:'queued'};
   }catch{
     // Dispatch may have been accepted before an ambiguous network failure; prevent all automatic retries.
-    await db.prepare("UPDATE manual_generation_runs SET status='failed',error_code='dispatch_failed',finished_at=? WHERE id=? AND status='queued'").bind(new Date().toISOString(),job.id).run();
-    return fail('dispatch_failed',503);
+    await db.prepare("UPDATE manual_generation_runs SET status='failed',error_code=?,finished_at=? WHERE id=? AND status='queued'").bind(failure,new Date().toISOString(),job.id).run();
+    return fail(failure,503);
   }
 }
 export async function claimManualGeneration(db:D1Database,id:string,now=new Date()){
