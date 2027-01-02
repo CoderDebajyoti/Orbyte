@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
-import {queueManualGeneration,claimManualGeneration,reserveManualGeneration,completeManualGeneration,failManualGeneration,dispatchManualGeneration,manualWindow,getManualRun,MANUAL_COOLDOWN_MINUTES} from '../src/lib/admin/manual-generation.ts';
+import {queueManualGeneration,claimManualGeneration,reserveManualGeneration,completeManualGeneration,failManualGeneration,dispatchManualGeneration,manualWindow,getManualRun,MANUAL_COOLDOWN_MINUTES,manualCooldownUntil} from '../src/lib/admin/manual-generation.ts';
 import {reserveAutomation,setAutomationMode,MAX_DAILY_ATTEMPTS,MAX_DAILY_RESERVED_NEURONS,MAX_UTC_RESERVED_NEURONS,DAILY_NEURONS} from '../src/lib/admin/automation.ts';
 
 function database(){
@@ -101,15 +101,15 @@ test('manual cooldown survives failure and prevents rapid clicks including acros
   const first=new Date('2027-01-01T23:50:00Z');
   const job=await queueManualGeneration(db,'news','',first);
   await failManualGeneration(db,job.id,'verification_failed',first);
-  for(const minutes of [0,2,15,29]){
+  for(const minutes of [0,2,9]){
     const later=new Date(first.getTime()+minutes*60000);
     await assert.rejects(queueManualGeneration(db,'news','',later),/manual_cooldown/);
   }
-  const later=new Date(first.getTime()+30*60000);
+  const later=new Date(first.getTime()+MANUAL_COOLDOWN_MINUTES*60000);
   const accepted=await queueManualGeneration(db,'news','',later);
   assert.ok(accepted.id);
   assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM manual_generation_runs').get().n,2);
-  await assert.rejects(queueManualGeneration(db,'github-update','',new Date(later.getTime()+30*60000)),/manual_limit_or_busy/);
+  await assert.rejects(queueManualGeneration(db,'github-update','',new Date(later.getTime()+MANUAL_COOLDOWN_MINUTES*60000)),/manual_limit_or_busy/);
  }finally{sqlite.close()}
 });
 
@@ -151,4 +151,11 @@ test('dispatch rejects redirects without forwarding PAT and records sanitized Gi
   await assert.rejects(dispatchManualGeneration(db,j,'github_pat_test',async()=>{calls++;return new Response('private remote body',{status:403});}),/dispatch_http_403/);
   assert.equal(calls,2);assert.equal((await getManualRun(db,j.id)).error_code,'dispatch_http_403');
  }finally{sqlite.close()}
+});
+
+test('countdown derives the exact ten-minute deadline from latest request time',()=>{
+ assert.equal(MANUAL_COOLDOWN_MINUTES,10);
+ assert.equal(new Date(manualCooldownUntil('2027-01-02T15:16:23.837Z')).toISOString(),'2027-01-02T15:26:23.837Z');
+ assert.equal(manualCooldownUntil(undefined),0);
+ assert.equal(manualCooldownUntil('invalid'),0);
 });

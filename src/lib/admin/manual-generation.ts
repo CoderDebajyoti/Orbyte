@@ -3,7 +3,11 @@ import { AutomationError, candidate, clockKeys, DAILY_NEURONS, MAX_DAILY_ATTEMPT
 import { prepareAdminArticleSave } from './articles.ts';
 export {MAX_DAILY_ATTEMPTS};
 export const MANUAL_BUDGET=DAILY_NEURONS;
-export const MANUAL_COOLDOWN_MINUTES=30;
+export const MANUAL_COOLDOWN_MINUTES=10;
+export function manualCooldownUntil(requestedAt:string|undefined):number{
+  const time=requestedAt?Date.parse(requestedAt):NaN;
+  return Number.isFinite(time)?time+MANUAL_COOLDOWN_MINUTES*60_000:0;
+}
 type Kind='news'|'github-update';
 type Job={id:string;day_ist:string;day_utc:string;kind:Kind;category_slug:string|null;status:string;reserved_neurons:number;requested_at:string;started_at:string|null;finished_at:string|null;source_url:string|null;title_key:string|null;candidate_json:string|null;article_id:string|null;error_code:string|null};
 const fail=(code:string,status=400):never=>{throw new AutomationError(code,status);};

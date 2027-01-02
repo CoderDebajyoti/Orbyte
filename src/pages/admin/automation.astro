@@ -1,7 +1,7 @@
 ---
 import { env } from 'cloudflare:workers';
 import { TECHNOLOGY_CATEGORIES } from '../../data/site.ts';
-import { queueManualGeneration, dispatchManualGeneration, getManualHistory, MANUAL_COOLDOWN_MINUTES } from '../../lib/admin/manual-generation.ts';
+import { queueManualGeneration, dispatchManualGeneration, getManualHistory, MANUAL_COOLDOWN_MINUTES, manualCooldownUntil } from '../../lib/admin/manual-generation.ts';
 import AdminLayout from '../../layouts/AdminLayout.astro';
 import AdminBreadcrumb from '../../components/admin/AdminBreadcrumb.astro';
 import { getD1Database } from '../../lib/db.ts';
@@ -33,6 +33,12 @@ try{
   try{manualHistory=await getManualHistory(db);manualReady=canDispatch;}
   catch{manualError='Apply migration 0006 before enabling manual generation.';}
 }catch{error=true;Astro.response.status=503;}
+const serverNow=Date.now();
+const cooldownUntil=manualCooldownUntil(manualHistory[0]?.requested_at);
+const remainingSeconds=Math.max(0,Math.ceil((cooldownUntil-serverNow)/1000));
+const manualBusy=manualHistory.some(run=>['queued','collecting','reserved'].includes(run.status)&&Date.parse(run.requested_at)>serverNow-45*60_000);
+const nextTime=cooldownUntil?new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',minute:'2-digit',second:'2-digit'}).format(cooldownUntil)+' IST':'';
+const initialTimer=String(Math.floor(remainingSeconds/60)).padStart(2,'0')+':'+String(remainingSeconds%60).padStart(2,'0');
 ---
 <AdminLayout title="Automation">
   <AdminBreadcrumb items={[{label:'Automation',href:'/admin/automation'}]}/>
@@ -57,12 +63,18 @@ try{
       {manualError&&<p class="admin-alert">{manualError}</p>}
       {!manualReady&&!manualError&&<p class="hint">Production only: configure the repository-scoped GITHUB_DISPATCH_TOKEN Worker secret to enable these buttons. Local previews never dispatch production workflows.</p>}
       {Astro.url.searchParams.get('manual')==='queued'&&<p class="admin-success">Request queued. Refresh this page to see progress.</p>}
-      {Astro.url.searchParams.has('manual')&&Astro.url.searchParams.get('manual')!=='queued'&&<p class="admin-alert">{Astro.url.searchParams.get('manual')==='manual_cooldown'?'Please wait 30 minutes after your last manual request before trying again.':'Manual request could not start: '+Astro.url.searchParams.get('manual')+'.'}</p>}
-      <form method="post" class="mode">
+      {Astro.url.searchParams.has('manual')&&Astro.url.searchParams.get('manual')!=='queued'&&<p class="admin-alert">{Astro.url.searchParams.get('manual')==='manual_cooldown'?('Please wait '+MANUAL_COOLDOWN_MINUTES+' minutes after your last manual request before trying again.'):'Manual request could not start: '+Astro.url.searchParams.get('manual')+'.'}</p>}
+
+      {manualReady&&<div class="cooldown-panel" id="manual-cooldown-panel" data-until={cooldownUntil} data-server-now={serverNow} data-busy={manualBusy?'yes':'no'}>
+        <div><small>Manual generation cooldown</small><strong id="manual-countdown" role="timer" aria-live="off">{remainingSeconds>0?initialTimer:'00:00'}</strong></div>
+        <div><small>Next available (IST)</small><strong id="manual-next-time">{remainingSeconds>0?nextTime:'Cooldown complete'}</strong></div>
+        <p id="manual-ready-status" role="status">{manualBusy?'A request is still active. Refresh to check its status.':remainingSeconds>0?'Both Generate buttons unlock when the cooldown ends.':'Ready, subject to daily usage limits.'}</p>
+      </div>}
+      <form method="post" class="mode" id="manual-generation-form">
         <input type="hidden" name="action" value="manual"/>
         <label class="category-field">Tech category <select name="category"><option value="">Any priority topic</option>{TECHNOLOGY_CATEGORIES.map(c=><option value={c.slug}>{c.name}</option>)}</select></label>
-        <button class="primary" type="submit" name="kind" value="news" disabled={!manualReady}>Generate Tech Article</button>
-        <button type="submit" name="kind" value="github-update" disabled={!manualReady}>Generate Build Digest</button>
+        <button class="primary" type="submit" name="kind" value="news" disabled={!manualReady||remainingSeconds>0||manualBusy}>Generate Tech Article</button>
+        <button type="submit" name="kind" value="github-update" disabled={!manualReady||remainingSeconds>0||manualBusy}>Generate Build Digest</button>
       </form>
       <h3>Manual requests</h3>
       {manualHistory.length===0?<p class="muted">No manual requests yet.</p>:<div class="history">{manualHistory.map(run=><div class="run"><span>{new Date(run.requested_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}</span><span>{run.kind==='github-update'?'Build digest':'Tech article'}</span><span>{run.status}</span><span>{run.reserved_neurons} reserved</span><span>{run.article_id?<a href={'/admin/articles/'+encodeURIComponent(run.article_id)}>Review draft</a>:run.error_code??'-'}</span></div>)}</div>}
@@ -71,7 +83,30 @@ try{
     {history.length===0?<p class="muted">No scheduled runs yet. The pipeline is not activated.</p>:<div class="history">{history.map(run=><div class="run"><span>{run.day_ist}</span><span class:list={{commit:run.kind==='github-update'}}>{run.kind==='github-update'?'GitHub update':'News'}</span><span>{run.status}</span><span>{run.reserved_neurons} reserved</span><span>{run.article_id?<a href={'/admin/articles/'+encodeURIComponent(run.article_id)}>View article</a>:run.error_code??'—'}</span></div>)}</div>}
   </>}
 </AdminLayout>
+<script>
+  const panel=document.querySelector<HTMLElement>('#manual-cooldown-panel');
+  if(panel){
+    const end=Number(panel.dataset.until),serverNow=Number(panel.dataset.serverNow),started=performance.now();
+    const busy=panel.dataset.busy==='yes';
+    const display=panel.querySelector<HTMLElement>('#manual-countdown')!;
+    const next=panel.querySelector<HTMLElement>('#manual-next-time')!;
+    const status=panel.querySelector<HTMLElement>('#manual-ready-status')!;
+    const buttons=document.querySelectorAll<HTMLButtonElement>('#manual-generation-form button[type=submit]');
+    let timer:number|undefined;
+    function tick(){
+      const seconds=Math.max(0,Math.ceil((end-serverNow-(performance.now()-started))/1000));
+      display.textContent=String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
+      if(seconds===0){
+        if(!busy){buttons.forEach(button=>button.disabled=false);status.textContent='Ready, subject to daily usage limits.';}
+        next.textContent='Cooldown complete';
+        if(timer!==undefined)window.clearInterval(timer);
+      }
+    }
+    tick();if(end>serverNow)timer=window.setInterval(tick,1000);
+  }
+</script>
 <style>
+.cooldown-panel{display:flex;flex-wrap:wrap;gap:.6rem 2rem;align-items:center;border:1px solid var(--color-border);padding:1rem;border-radius:.25rem}.cooldown-panel small,.cooldown-panel strong{display:block}.cooldown-panel small{color:var(--color-ink-secondary);font-size:.78rem}.cooldown-panel strong{font-variant-numeric:tabular-nums;font-size:1.05rem}.cooldown-panel p{width:100%;margin:0;font-size:.85rem;color:var(--color-ink-secondary)}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:1.25rem;margin:2rem 0;padding-block:1rem;border-block:1px solid var(--color-border)}
 .stats small,.stats strong{display:block}.stats small{color:var(--color-ink-secondary);font-size:.78rem}.stats strong{font-size:1.25rem;font-weight:600;margin-top:.4rem}
 .mode{display:grid;gap:1rem;margin-bottom:2rem;max-width:54rem}.mode button{justify-self:start}.mode label{display:flex;gap:.65rem;align-items:center}
