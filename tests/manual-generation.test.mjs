@@ -34,8 +34,8 @@ test('manual digest is real Orbyte generation, zero AI budget, draft-only even i
   assert.equal(res.status,'reserved'); assert.equal(res.candidate.commits.length,2); assert.equal(res.mode,'draft');
   const result=await completeManualGeneration(db,job.id,{format:'commit-metadata'},now);
   assert.equal(result.status,'draft');
-  const a=sqlite.prepare('SELECT status,ai_assisted,cover_image,sections_json FROM articles WHERE id=?').get(result.articleId);
-  assert.equal(a.status,'draft');assert.equal(a.ai_assisted,0);assert.equal(a.cover_image,'none');
+  const a=sqlite.prepare('SELECT status,ai_assisted,cover_image,sections_json,featured FROM articles WHERE id=?').get(result.articleId);
+  assert.equal(a.status,'draft');assert.equal(a.ai_assisted,0);assert.equal(a.featured,1);assert.equal(a.cover_image,'none');
   assert.match(a.sections_json,/React-Portfolio/);assert.match(a.sections_json,/Add admin article tools/);
   assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM article_sources WHERE article_id=? AND verified=1').get(result.articleId).n,2);
   await assert.rejects(completeManualGeneration(db,job.id,{format:'commit-metadata'},now),/manual_unavailable/);

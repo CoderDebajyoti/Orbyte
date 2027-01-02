@@ -81,8 +81,8 @@ test('source evidence validation, atomic publishing, duplicate source prevention
     assert.equal(count(sqlite),0);
     const saved=await completeAutomation(db,run.id,valid,now);
     assert.equal(saved.status,'published');assert.equal(count(sqlite),1);
-    const row=sqlite.prepare('SELECT status,ai_assisted,article_kind FROM articles').get();
-    assert.equal(row.status,'published');assert.equal(row.ai_assisted,1);assert.equal(row.article_kind,'news');
+    const row=sqlite.prepare('SELECT status,ai_assisted,article_kind,featured FROM articles').get();
+    assert.equal(row.status,'published');assert.equal(row.ai_assisted,1);assert.equal(row.article_kind,'news');assert.equal(row.featured,1);
     assert.equal(sqlite.prepare('SELECT url FROM article_sources').get().url,run.candidate.url);
     assert.equal(sqlite.prepare('SELECT status FROM automation_runs').get().status,'published');
     await assert.rejects(completeAutomation(db,run.id,valid,now),/run_unavailable/);
@@ -100,7 +100,7 @@ test('draft-only, pause and downgrade are respected; no automatic publication on
     await setAutomationMode(db,'draft');
     const saved=await completeAutomation(db,run.id,valid,now);
     assert.equal(saved.status,'draft');
-    assert.equal(sqlite.prepare('SELECT status,published_at FROM articles').get().published_at,null);
+    assert.equal(sqlite.prepare('SELECT status,published_at FROM articles').get().published_at,null);assert.equal(sqlite.prepare('SELECT featured FROM articles').get().featured,1);
   }finally{sqlite.close();}
 });
 test('reject untrusted/stale candidates and publish dates are scoped to both IST and UTC',async()=>{

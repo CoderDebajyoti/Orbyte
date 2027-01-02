@@ -227,7 +227,7 @@ export function validatedArticle(raw:unknown,c:Candidate,day:string):ArticleForm
     const projectSummary=projects.length<=4&&projects.join(', ').length<160?' on '+projects.join(', '):' across '+groups.size+' public repositories';
     const excerpt='Between '+start+' and '+end+', I worked'+projectSummary+'. Here are my '+c.commits.length+' public commits and the work behind them. Explore my projects through the GitHub links.';
     const sections={introduction:'From '+start+' to '+end+' (IST reporting window), I worked across '+groups.size+' public repositories and recorded '+c.commits.length+' qualifying commits. Here is a project-by-project look at what I worked on.',development:[...groups].map(([name,lines])=>name+' | '+lines.length+' commits\nI worked on the following changes:\n'+lines.join('\n')).join('\n\n'),conclusion:'You can explore my work, see the code and review the individual changes through the GitHub commit links below. Thanks for following my development journey. This update reflects my public commit records, not independently verified deployment or performance claims.'};
-    return {...emptyForm(),title,slug:'daily-'+day+'-'+title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/-+$/,''),excerpt,kind:c.kind,categorySlug:c.categorySlug,region:c.region,...photoFields(c,raw),aiAssisted:false,sections,sources:c.commits.map(ref=>({title:ref.title,publisher:'GitHub',url:ref.url}))};
+    return {...emptyForm(),featured:true,title,slug:'daily-'+day+'-'+title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/-+$/,''),excerpt,kind:c.kind,categorySlug:c.categorySlug,region:c.region,...photoFields(c,raw),aiAssisted:false,sections,sources:c.commits.map(ref=>({title:ref.title,publisher:'GitHub',url:ref.url}))};
   }
   if(!isObject(raw)||raw.verified!==true||!Array.isArray(raw.paragraphs)||raw.paragraphs.length<2||raw.paragraphs.length>5)return fail('verification_failed');
   const generatedTitle=text(raw.title,160,12),title=c.commits?c.title:generatedTitle,excerpt=text(raw.summary,500,35);
@@ -254,7 +254,7 @@ export function validatedArticle(raw:unknown,c:Candidate,day:string):ArticleForm
     sections.technicalExplanation=[sections.technicalExplanation,'Public commit log (commit messages, grouped by project):',listing].filter(Boolean).join('\n\n');
   }
   const slugPart=title.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,80).replace(/-+$/,'')||'dispatch';
-  return {...emptyForm(),title,slug:'daily-'+day+'-'+slugPart,excerpt,kind:c.kind,categorySlug:c.categorySlug,region:c.region,...photoFields(c,raw),aiAssisted:true,sections,sources:c.commits?c.commits.map(ref=>({title:ref.title,publisher:"GitHub",url:ref.url})):[{title:c.title,publisher:c.publisher,url:c.url}]};
+  return {...emptyForm(),featured:true,title,slug:'daily-'+day+'-'+slugPart,excerpt,kind:c.kind,categorySlug:c.categorySlug,region:c.region,...photoFields(c,raw),aiAssisted:true,sections,sources:c.commits?c.commits.map(ref=>({title:ref.title,publisher:"GitHub",url:ref.url})):[{title:c.title,publisher:c.publisher,url:c.url}]};
 }
 export async function completeAutomation(db:D1Database,id:string,raw:unknown,now=new Date()){
   const run=await db.prepare('SELECT * FROM automation_runs WHERE id=?').bind(id).first<Run>();
