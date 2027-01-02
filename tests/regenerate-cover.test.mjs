@@ -3,7 +3,7 @@ import test from 'node:test';
 import {readFileSync,readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {emptyForm,saveAdminArticle,getAdminArticle,archiveAdminArticle} from '../src/lib/admin/articles.ts';
-import {regenerateArticleCover,findReplacement} from '../src/lib/admin/regenerate-cover.ts';
+import {regenerateArticleCover,findReplacement,CoverSearchBusy} from '../src/lib/admin/regenerate-cover.ts';
 function fixture(){
   const sql=new DatabaseSync(':memory:');
   for(const file of readdirSync(new URL('../migrations/',import.meta.url)).filter(f=>f.endsWith('.sql')).sort())sql.exec(readFileSync(new URL('../migrations/'+file,import.meta.url),'utf8'));
@@ -55,4 +55,30 @@ test('concurrent edit aborts replacement, leaving old cached cover alone',async(
  await assert.rejects(regenerateArticleCover(db,id,[],async()=>{sql.prepare("UPDATE articles SET updated_at='2027-01-01T00:00:00.000Z' WHERE id=?").run(id);return photo(2);}),/Article changed/);
  assert.equal(sql.prepare('SELECT source_url FROM article_social_covers WHERE article_id=?').get(id).source_url,url(1));
  }finally{sql.close();}
+});
+
+test('Wikimedia throttling stops further requests and preserves a retry delay',async()=>{
+ let requests=0;
+ await assert.rejects(findReplacement({title:'',excerpt:'',category_slug:'cloud-devops',cover_image:'none'},[],async()=>{requests++;return new Response(null,{status:429,headers:{'Retry-After':'30'}});}),e=>e instanceof CoverSearchBusy&&e.retryAfter===30);
+ assert.equal(requests,1);
+});
+test('owner browser selected photos cannot misstate their source filename',async()=>{
+ const {db,sql}=fixture();try{
+ const id=await saveAdminArticle(db,form,'draft');
+ await assert.rejects(regenerateArticleCover(db,id,[],async()=>({...photo(1),attribution:photo(2).attribution})),/No suitable alternative/);
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM article_social_covers').get().n,0);
+ }finally{sql.close();}
+});
+
+test('AI novelty or food photo is rejected in favor of meaningful computing context',async()=>{
+ const row={title:'',excerpt:'',category_slug:'ai-machine-learning',cover_image:'none'};
+ let downloads=0;
+ const found=await findReplacement(row,[],async(input)=>{
+  const u=new URL(String(input));if(u.hostname!=='commons.wikimedia.org'){downloads++;return new Response(new Uint8Array([255,216,255,1]),{headers:{'content-type':'image/jpeg'}});}
+  const meta=value=>({value});
+  if(u.searchParams.get('gsrsearch')?.startsWith('artificial intelligence'))return Response.json({query:{pages:[{title:'File:Data_center_1.jpg',imageinfo:[{mime:'image/jpeg',width:1000,height:680,thumburl:url(1),descriptionurl:source(1),extmetadata:{Artist:meta('Test creator'),ImageDescription:meta('Artificial intelligence cookies photograph'),LicenseShortName:meta('CC BY 4.0'),LicenseUrl:meta('https://creativecommons.org/licenses/by/4.0/')}}]}]}});
+  if(u.searchParams.get('gsrsearch')?.startsWith('graphics card'))return Response.json({query:{pages:[{title:'File:Data_center_2.jpg',imageinfo:[{mime:'image/jpeg',width:1000,height:680,thumburl:url(2),descriptionurl:source(2),extmetadata:{Artist:meta('Test creator'),ImageDescription:meta('Graphics card photograph'),LicenseShortName:meta('CC BY 4.0'),LicenseUrl:meta('https://creativecommons.org/licenses/by/4.0/')}}]}]}});
+  return Response.json({query:{pages:[]}});
+ });
+ assert.equal(downloads,1);assert.equal(found.url,url(2));
 });

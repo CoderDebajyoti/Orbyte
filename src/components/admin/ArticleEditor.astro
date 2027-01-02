@@ -38,7 +38,7 @@ const status=article?.row.status;
     {form.coverImage === "generated" && <img id="old-generated-preview" src={article&&article.row.title===form.title&&article.row.category_slug===form.categorySlug&&article.row.cover_image==='generated'?('/admin/editorial-cover/'+article.row.id):generatedCoverDataUri(form.title,form.categorySlug,article?.row.created_at??new Date().toISOString())} alt="Orbyte editorial graphic preview; not a photo" width="1200" height="675" style="display:block;width:100%;height:auto;border:1px solid var(--color-border)" />}
     {article && status!=='archived' && !article.row.is_demonstration && <div class="cover-refresh">
       <img id="replacement-cover-preview" src={form.coverImage==='generated'||form.coverImage==='none'?undefined:'/api/admin/articles/'+encodeURIComponent(article.row.id)+'/cover'} hidden={form.coverImage==='generated'||form.coverImage==='none'} alt={form.coverAlt} width="960" height="540" style="display:block;max-width:100%;height:auto" />
-      <button type="button" id="regenerate-cover" data-endpoint={'/api/admin/articles/'+encodeURIComponent(article.row.id)+'/cover'} data-published={status==='published'?'yes':'no'}>Regenerate Cover</button>
+      <button type="button" id="regenerate-cover" data-endpoint={'/api/admin/articles/'+encodeURIComponent(article.row.id)+'/cover'} data-published={status==='published'?'yes':'no'} data-category={article.row.category_slug} data-current-cover={article.row.cover_image}>Regenerate Cover</button>
       <p class="hint">Find a different licensed reference photograph. The old cover is replaced only when the new one is saved. The article text stays unchanged.</p>
       <p id="cover-refresh-status" role="status" aria-live="polite"></p>
     </div>}
@@ -73,6 +73,7 @@ const status=article?.row.status;
 {article && article.row.status!=='archived' && <form method="post" class="archive-form"><p class="hint">Archive removes the article from the public site without deleting it.</p><button type="submit" name="intent" value="archive">Archive article</button></form>}
 {article?.row.status==='published' && <p><a href={'/articles/'+article.row.slug} target="_blank" rel="noopener">View public article ↗</a></p>}
 <script>
+  import {findReplacement,CoverSearchBusy} from '../../lib/admin/regenerate-cover.ts';
   const button=document.querySelector<HTMLButtonElement>('#regenerate-cover');
   if(button){
     const form=button.closest('form')!;
@@ -80,17 +81,24 @@ const status=article?.row.status;
     const message=document.querySelector<HTMLElement>('#cover-refresh-status')!;
     const cover=form.querySelector<HTMLInputElement>('[name="cover_image"]')!;
     const previous:string[]=[];
+    let retryAt=0;
+    function encodeImage(bytes:ArrayBuffer){const raw=new Uint8Array(bytes);let binary="";for(let i=0;i<raw.length;i+=8192)binary+=String.fromCharCode(...raw.subarray(i,i+8192));return btoa(binary);}
     preview.addEventListener('error',()=>{preview.hidden=true;});
     button.addEventListener('click',async()=>{
       if(button.disabled)return;
+      if(Date.now()<retryAt){message.textContent="Please wait "+Math.ceil((retryAt-Date.now())/1000)+" seconds before retrying.";return;}
       if(button.dataset.published==='yes'&&!window.confirm('Replace the current cover of this published article? The text will not change.'))return;
       const submitButtons=Array.from(form.querySelectorAll<HTMLButtonElement>('button[type="submit"]')).filter(b=>!b.disabled);
       button.disabled=true; submitButtons.forEach(b=>b.disabled=true); message.textContent='Searching for a different licensed photograph…';
       try{
-        const response=await fetch(button.dataset.endpoint!,{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({previous:previous.slice(-10)})});
+        const current=button.dataset.currentCover!;
+        const selected=await findReplacement({title:form.querySelector<HTMLInputElement>('[name=title]')!.value,excerpt:form.querySelector<HTMLTextAreaElement>('[name=excerpt]')!.value,category_slug:button.dataset.category!,cover_image:current},previous);
+        if(!selected){retryAt=Date.now()+5000;throw new Error('No different licensed photo found. Existing cover kept. Try again in a few seconds.');}
+        message.textContent='Saving the new licensed cover…';
+        const response=await fetch(button.dataset.endpoint!,{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({expectedCover:current,photo:{url:selected.url,alt:selected.alt,attribution:selected.attribution,base64:encodeImage(selected.bytes)}})});
         const result=await response.json().catch(()=>({error:'Could not replace the cover. Sign in again if needed.'}));
-        if(!response.ok)throw new Error(result.error||'No alternative cover found.');
-        previous.push(cover.value);
+        if(!response.ok){if(response.status===429)retryAt=Date.now()+Math.max(5,Number(response.headers.get('Retry-After')||60))*1000;throw new Error(result.error||'No alternative cover found.');}
+        previous.push(current);button.dataset.currentCover=result.coverImage;
         cover.value=result.coverImage;
         form.querySelector<HTMLInputElement>('[name="cover_alt"]')!.value=result.coverAlt;
         form.querySelector<HTMLSelectElement>('[name="image_type"]')!.value=result.imageType;
@@ -98,7 +106,7 @@ const status=article?.row.status;
         document.querySelector('#old-generated-preview')?.setAttribute('hidden','');
         preview.hidden=false;preview.alt=result.coverAlt;preview.src=button.dataset.endpoint!+'?v='+encodeURIComponent(result.updatedAt);
         message.textContent='New cover saved. Previous image replaced.';
-      }catch(e){message.textContent=e instanceof Error?e.message:'Cover replacement failed. The existing cover was kept.';}
+      }catch(e){if(e instanceof CoverSearchBusy)retryAt=Date.now()+e.retryAfter*1000;message.textContent=e instanceof Error?e.message:'Cover replacement failed. The existing cover was kept.';}
       finally{submitButtons.forEach(b=>b.disabled=false);button.disabled=false;}
     });
   }
