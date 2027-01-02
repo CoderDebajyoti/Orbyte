@@ -91,6 +91,23 @@ export function similar(a:string,b:string){
   const intersection=[...aa].filter(s=>bb.has(s)).length;
   return aa.size>=5&&bb.size>=5&&intersection/Math.max(aa.size,bb.size)>=.85;
 }
+// Avoid closely overlapping news topics within a rolling 72-hour window,
+// without blocking a whole category or requiring another AI request.
+const TOPIC_STOP=new Set('the and for from with into about that this what when where why how new latest update updates announces announced announcement launch launches launched release releases released introduces introduced report reports research study preprint paper technology tech software artificial intelligence machine learning ai security cloud cybersecurity development developers developer system systems model models platform platforms tool tools solution solutions work working now today next first'.split(' '));
+function topicTerms(title:string){
+  return new Set(titleKey(title).split(' ').filter(t=>t.length>=3&&!TOPIC_STOP.has(t)).map(t=>t.length>5&&t.endsWith('s')?t.slice(0,-1):t));
+}
+export function similarRecentTopic(a:string,b:string){
+  if(similar(titleKey(a),titleKey(b)))return true;
+  const aa=topicTerms(a),bb=topicTerms(b);
+  const shared=[...aa].filter(t=>bb.has(t)).length,min=Math.min(aa.size,bb.size),max=Math.max(aa.size,bb.size);
+  return shared>=2&&min>0&&(shared>=3||min===shared)&&shared/min>=.75&&shared/max>=.55;
+}
+export async function recentNewsTopics(db:D1Database,now:Date){
+  const cutoff=new Date(now.getTime()-72*60*60*1000).toISOString();
+  const rows=(await db.prepare("SELECT a.title AS article_title,s.title AS source_title FROM articles a LEFT JOIN article_sources s ON s.article_id=a.id WHERE a.article_kind='news' AND a.is_demonstration=0 AND a.slug NOT LIKE 'local-review-%' AND datetime(COALESCE(a.published_at,a.created_at))>=datetime(?) ORDER BY COALESCE(a.published_at,a.created_at) DESC LIMIT 100").bind(cutoff).all<{article_title:string;source_title:string|null}>()).results??[];
+  return [...new Set(rows.flatMap(r=>[r.article_title,...(r.source_title?[r.source_title]:[])]))];
+}
 function pibCover(value:unknown):OfficialCover|undefined {
   if (!isObject(value)||typeof value.url!=='string'||typeof value.alt!=='string')return undefined;
   try {
@@ -173,17 +190,20 @@ export async function reserveAutomation(db:D1Database,raw:unknown,now=new Date()
     return priority(a)-priority(b)||region(a)-region(b)||b.publishedAt.localeCompare(a.publishedAt);
   });
   const oldTitles=(await db.prepare("SELECT title FROM articles WHERE is_demonstration=0 ORDER BY COALESCE(published_at,created_at) DESC LIMIT 100").all<{title:string}>()).results??[];
+  const recent=await recentNewsTopics(db,now);
   for(const c of candidates){
     if(c.kind==='github-update'&&!keys.commitDay)continue;
+    if(c.kind==='news'&&recent.some(t=>similarRecentTopic(t,c.title)))continue;
     if(oldTitles.some(r=>similar(titleKey(r.title),titleKey(c.title))))continue;
-    const id=crypto.randomUUID(),title=titleKey(c.title);
+    const id=crypto.randomUUID(),title=titleKey(c.title),retryAfter=new Date(now.getTime()-24*60*60*1000).toISOString();
     const result=await db.prepare(
       "INSERT OR IGNORE INTO automation_runs(id,day_ist,day_utc,week_ist,kind,mode,status,source_url,title_key,candidate_json,reserved_neurons,started_at) "+
       "SELECT ?,?,?,?,?,?,'reserved',?,?,?,?,? WHERE (SELECT mode FROM automation_settings WHERE id=1)=? "+
       "AND NOT EXISTS (SELECT 1 FROM article_sources WHERE url=?) "+
-      "AND NOT EXISTS (SELECT 1 FROM automation_runs WHERE (source_url=? OR title_key=?) AND status IN ('reserved','draft','published')) "+
+      "AND NOT EXISTS (SELECT 1 FROM automation_runs WHERE (source_url=? OR title_key=?) AND (status IN ('reserved','draft','published') OR (?='news' AND status='failed' AND error_code='verification_failed' AND started_at>=?))) "+
+      (includeManual?"AND (?!='news' OR NOT EXISTS (SELECT 1 FROM manual_generation_runs WHERE (source_url=? OR title_key=?) AND (status IN ('reserved','draft') OR (status='failed' AND error_code='verification_failed' AND requested_at>=?)))) ":"")+
       "AND (?!='github-update' OR (SELECT COUNT(*) FROM automation_runs WHERE week_ist=? AND kind='github-update' AND status!='failed')<2)" + " AND "+quotaWhere(includeManual)
-    ).bind(id,keys.day,keys.utc,keys.week,c.kind,mode,c.url,title,JSON.stringify(c),DAILY_NEURONS,now.toISOString(),mode,c.url,c.url,title,c.kind,keys.week,...quotaArgs(keys,includeManual)).run();
+    ).bind(id,keys.day,keys.utc,keys.week,c.kind,mode,c.url,title,JSON.stringify(c),DAILY_NEURONS,now.toISOString(),mode,c.url,c.url,title,c.kind,retryAfter,...(includeManual?[c.kind,c.url,title,retryAfter]:[]),c.kind,keys.week,...quotaArgs(keys,includeManual)).run();
     if(Number(result.meta?.changes)===1)return {status:'reserved',id,mode,candidate:c,budget:DAILY_NEURONS,model:MODEL,maxCalls:MAX_AI_CALLS} as const;
   }
   return {status:'no_fresh_source',mode} as const;

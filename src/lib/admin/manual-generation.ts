@@ -1,5 +1,5 @@
 import { TECHNOLOGY_CATEGORIES } from '../../data/site.ts';
-import { AutomationError, candidate, clockKeys, DAILY_NEURONS, MAX_DAILY_ATTEMPTS, quotaWhere, quotaArgs, digestCutoff, MAX_AI_CALLS, MODEL, editorialPriority, similar, titleKey, validatedArticle, type Candidate } from './automation.ts';
+import { AutomationError, candidate, clockKeys, DAILY_NEURONS, MAX_DAILY_ATTEMPTS, MAX_DAILY_RESERVED_NEURONS, MAX_UTC_ATTEMPTS, MAX_UTC_RESERVED_NEURONS, quotaWhere, quotaArgs, digestCutoff, MAX_AI_CALLS, MODEL, editorialPriority, recentNewsTopics, similarRecentTopic, similar, titleKey, validatedArticle, type Candidate } from './automation.ts';
 import { prepareAdminArticleSave } from './articles.ts';
 export {MAX_DAILY_ATTEMPTS};
 export const MANUAL_BUDGET=DAILY_NEURONS;
@@ -7,6 +7,22 @@ export const MANUAL_COOLDOWN_MINUTES=10;
 export function manualCooldownUntil(requestedAt:string|undefined):number{
   const time=requestedAt?Date.parse(requestedAt):NaN;
   return Number.isFinite(time)?time+MANUAL_COOLDOWN_MINUTES*60_000:0;
+}
+// Compute the real limits from both histories, not the 20-row UI list.
+export async function getManualAvailability(db:D1Database,now=new Date()){
+  const keys=clockKeys(now);
+  const row=await db.prepare("SELECT COALESCE(SUM(CASE WHEN day_ist=? THEN 1 ELSE 0 END),0) ist_count,COALESCE(SUM(CASE WHEN day_utc=? THEN 1 ELSE 0 END),0) utc_count,COALESCE(SUM(CASE WHEN day_ist=? THEN reserved_neurons ELSE 0 END),0) ist_neurons,COALESCE(SUM(CASE WHEN day_utc=? THEN reserved_neurons ELSE 0 END),0) utc_neurons FROM (SELECT day_ist,day_utc,reserved_neurons FROM automation_runs WHERE day_ist=? OR day_utc=? UNION ALL SELECT day_ist,day_utc,reserved_neurons FROM manual_generation_runs WHERE day_ist=? OR day_utc=?)").bind(keys.day,keys.utc,keys.day,keys.utc,keys.day,keys.utc,keys.day,keys.utc).first<{ist_count:number;utc_count:number;ist_neurons:number;utc_neurons:number}>();
+  if(!row)throw Error('Quota status unavailable');
+  const istReset=Date.parse(keys.day+'T00:00:00+05:30')+86_400_000;
+  const utcReset=Date.parse(keys.utc+'T00:00:00Z')+86_400_000;
+  const quotaUntil=(reservation:number)=>Math.max(
+    row.ist_count>=MAX_DAILY_ATTEMPTS||row.ist_neurons+reservation>MAX_DAILY_RESERVED_NEURONS?istReset:0,
+    row.utc_count>=MAX_UTC_ATTEMPTS||row.utc_neurons+reservation>MAX_UTC_RESERVED_NEURONS?utcReset:0);
+  return {used:row.ist_count,remaining:Math.max(0,MAX_DAILY_ATTEMPTS-row.ist_count),newsQuotaUntil:quotaUntil(MANUAL_BUDGET),digestQuotaUntil:quotaUntil(0)};
+}
+export function formatManualCountdown(seconds:number){
+  const whole=Math.max(0,Math.ceil(seconds)),hours=Math.floor(whole/3600),mins=Math.floor(whole/60)%60,secs=whole%60;
+  return (hours?String(hours).padStart(2,'0')+':':'')+String(mins).padStart(2,'0')+':'+String(secs).padStart(2,'0');
 }
 type Kind='news'|'github-update';
 type Job={id:string;day_ist:string;day_utc:string;kind:Kind;category_slug:string|null;status:string;reserved_neurons:number;requested_at:string;started_at:string|null;finished_at:string|null;source_url:string|null;title_key:string|null;candidate_json:string|null;article_id:string|null;error_code:string|null};
@@ -81,12 +97,19 @@ export async function reserveManualGeneration(db:D1Database,id:string,raw:unknow
   for(const v of raw){try{const c=candidate(v,now,run.kind==='github-update'?manualWindow(new Date(run.requested_at)):undefined);if(c.kind===run.kind&&(!run.category_slug||c.categorySlug===run.category_slug)&&(c.kind!=='github-update'||c.commits?.length))candidates.push(c);}catch(e){if(!(e instanceof AutomationError))throw e;}}
   candidates.sort((a,b)=>editorialPriority(a)-editorialPriority(b)||b.publishedAt.localeCompare(a.publishedAt));
   const old=(await db.prepare("SELECT title FROM articles WHERE is_demonstration=0 AND (status='published' OR slug NOT LIKE 'local-review-%') ORDER BY COALESCE(published_at,created_at) DESC LIMIT 100").all<{title:string}>()).results??[];
+  const recent=await recentNewsTopics(db,now);
   for(const c of candidates){
+    if(c.kind==='news'&&recent.some(t=>similarRecentTopic(t,c.title)))continue;
     if(old.some(r=>similar(titleKey(r.title),titleKey(c.title))))continue;
     const urls=(c.commits??[{url:c.url}]).map(r=>r.url);
     const already=await db.prepare("SELECT COUNT(DISTINCT s.url) n FROM article_sources s JOIN articles a ON a.id=s.article_id WHERE s.url IN (SELECT value FROM json_each(?)) AND (s.verified=1 OR a.status='published')").bind(JSON.stringify(urls)).first<{n:number}>();
     if(Number(already?.n)>=urls.length)continue;
-    const result=await db.prepare("UPDATE manual_generation_runs SET status='reserved',candidate_json=?,source_url=?,title_key=? WHERE id=? AND status='collecting' AND NOT EXISTS(SELECT 1 FROM manual_generation_runs WHERE id<>? AND title_key=? AND status IN ('reserved','draft'))").bind(JSON.stringify(c),c.url,titleKey(c.title),id,id,titleKey(c.title)).run();
+    const retryAfter=new Date(now.getTime()-24*60*60*1000).toISOString(),key=titleKey(c.title);
+    const result=await db.prepare("UPDATE manual_generation_runs SET status='reserved',candidate_json=?,source_url=?,title_key=? WHERE id=? AND status='collecting' "+
+      "AND NOT EXISTS(SELECT 1 FROM manual_generation_runs WHERE id<>? AND title_key=? AND status IN ('reserved','draft')) "+
+      "AND (?!='news' OR NOT EXISTS(SELECT 1 FROM manual_generation_runs WHERE id<>? AND (source_url=? OR title_key=?) AND status='failed' AND error_code='verification_failed' AND requested_at>=?)) "+
+      "AND (?!='news' OR NOT EXISTS(SELECT 1 FROM automation_runs WHERE (source_url=? OR title_key=?) AND (status IN ('reserved','draft','published') OR (status='failed' AND error_code='verification_failed' AND started_at>=?))))")
+      .bind(JSON.stringify(c),c.url,key,id,id,key,c.kind,id,c.url,key,retryAfter,c.kind,c.url,key,retryAfter).run();
     if(Number(result.meta?.changes)===1)return {status:'reserved',id,mode:'draft',candidate:c,budget:DAILY_NEURONS,model:MODEL,maxCalls:MAX_AI_CALLS};
   }
   await failManualGeneration(db,id,'no_fresh_source',now);

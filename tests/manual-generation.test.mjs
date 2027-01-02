@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
-import {queueManualGeneration,claimManualGeneration,reserveManualGeneration,completeManualGeneration,failManualGeneration,dispatchManualGeneration,manualWindow,getManualRun,MANUAL_COOLDOWN_MINUTES,manualCooldownUntil} from '../src/lib/admin/manual-generation.ts';
-import {reserveAutomation,setAutomationMode,MAX_DAILY_ATTEMPTS,MAX_DAILY_RESERVED_NEURONS,MAX_UTC_RESERVED_NEURONS,DAILY_NEURONS} from '../src/lib/admin/automation.ts';
+import {queueManualGeneration,claimManualGeneration,reserveManualGeneration,completeManualGeneration,failManualGeneration,dispatchManualGeneration,manualWindow,getManualRun,MANUAL_COOLDOWN_MINUTES,manualCooldownUntil,getManualAvailability,formatManualCountdown} from '../src/lib/admin/manual-generation.ts';
+import {reserveAutomation,setAutomationMode,similarRecentTopic,MAX_DAILY_ATTEMPTS,MAX_DAILY_RESERVED_NEURONS,MAX_UTC_RESERVED_NEURONS,DAILY_NEURONS} from '../src/lib/admin/automation.ts';
 
 function database(){
   const sqlite=new DatabaseSync(':memory:');
@@ -158,4 +158,89 @@ test('countdown derives the exact ten-minute deadline from latest request time',
  assert.equal(new Date(manualCooldownUntil('2027-01-02T15:16:23.837Z')).toISOString(),'2027-01-02T15:26:23.837Z');
  assert.equal(manualCooldownUntil(undefined),0);
  assert.equal(manualCooldownUntil('invalid'),0);
+});
+
+function news(title,url,when){
+ return {kind:'news',title,publisher:'GitHub Blog',url:'https://github.blog/'+url,publishedAt:when.toISOString(),categorySlug:'software-engineering',evidence:'A developer team announced a new software release. The announcement describes a setup guide and a documentation page. The release is available in the public repository for review.'};
+}
+test('manual and scheduled retry choose another source after verification failure, without relaxing quotas',async()=>{
+ const {db,sqlite}=database();
+ try{
+  await setAutomationMode(db,'draft');
+  const when=new Date('2027-01-02T14:00:00Z'),later=new Date(when.getTime()+11*60_000);
+  const rejected=news('Compiler incremental caching improvements','compiler-cache',when);
+  const other=news('Database migration documentation improvements','db-migrations',when);
+  const j=await queueManualGeneration(db,'news',null,when);
+  await claimManualGeneration(db,j.id,when);
+  assert.equal((await reserveManualGeneration(db,j.id,[rejected],when)).candidate.url,rejected.url);
+  await failManualGeneration(db,j.id,'verification_failed',when);
+  const j2=await queueManualGeneration(db,'news',null,later);
+  await claimManualGeneration(db,j2.id,later);
+  assert.equal((await reserveManualGeneration(db,j2.id,[rejected,other],later)).candidate.url,other.url);
+  await failManualGeneration(db,j2.id,'verification_failed',later);
+  const next=new Date('2027-01-02T19:00:00Z');
+  const third=news('Python type checker diagnostics','python-diagnostics',next);
+  const result=await reserveAutomation(db,[rejected,other,third],next);
+  assert.equal(result.status,'reserved');assert.equal(result.candidate.url,third.url);
+ }finally{sqlite.close()}
+});
+test('recent topic suppression compares original source and headline but does not block unrelated news',async()=>{
+ const {db,sqlite}=database();
+ try{
+  const when=new Date('2027-01-02T14:00:00Z');
+  const a=news('Kubernetes container networking policy improvements','network-original',when);
+  const repeated=news('New container networking policy improvements for Kubernetes','network-reworded',when);
+  const other=news('Kubernetes storage snapshot scheduling improvements','storage',when);
+  assert.equal(similarRecentTopic(a.title,repeated.title),true);
+  assert.equal(similarRecentTopic(a.title,other.title),false);
+  const j=await queueManualGeneration(db,'news',null,when);
+  await claimManualGeneration(db,j.id,when);
+  await reserveManualGeneration(db,j.id,[a],when);
+  const result=await completeManualGeneration(db,j.id,{verified:true,title:'New developer software release includes documentation',summary:'A developer team announced a new software release with a public setup guide and documentation page.',paragraphs:[
+    {section:'introduction',text:'A developer team says it has made a new release of its software available for review.',evidence:'A developer team announced a new software release.'},
+    {section:'development',text:'The announcement points readers to documentation and a guide explaining how to get started.',evidence:'The announcement describes a setup guide and a documentation page.'}
+  ]},when);
+  sqlite.prepare('UPDATE articles SET created_at=? WHERE id=?').run(when.toISOString(),result.articleId);
+  const later=new Date(when.getTime()+11*60_000),j2=await queueManualGeneration(db,'news',null,later);
+  await claimManualGeneration(db,j2.id,later);
+  assert.equal((await reserveManualGeneration(db,j2.id,[repeated,other],later)).candidate.url,other.url);
+  await failManualGeneration(db,j2.id,'source_unavailable',later);
+  const next=new Date('2027-01-02T19:00:00Z');
+  await setAutomationMode(db,'draft');
+  const third=news('Python static analysis diagnostics','typecheck',next);
+  assert.equal((await reserveAutomation(db,[repeated,third],next)).candidate.url,third.url);
+ }finally{sqlite.close()}
+});
+
+test('exhausted combined quota shows midnight IST rather than expired ten-minute cooldown',async()=>{
+ const {db,sqlite}=database();
+ try{
+  const time=new Date('2027-01-02T15:00:00Z');
+  for(let i=0;i<MAX_DAILY_ATTEMPTS;i++){
+    const when=new Date(time.getTime()+i*11*60_000);
+    const j=await queueManualGeneration(db,'news','',when);
+    await failManualGeneration(db,j.id,'verification_failed',when);
+  }
+  const now=new Date('2027-01-02T16:00:00Z');
+  const limits=await getManualAvailability(db,now);
+  assert.equal(limits.used,5);assert.equal(limits.remaining,0);
+  assert.equal(new Date(limits.newsQuotaUntil).toISOString(),'2027-01-02T18:30:00.000Z');
+  assert.equal(limits.digestQuotaUntil,limits.newsQuotaUntil);
+  assert.equal(formatManualCountdown((limits.newsQuotaUntil-now.getTime())/1000),'02:30:00');
+  const reset=await getManualAvailability(db,new Date('2027-01-02T18:30:00Z'));
+  assert.equal(reset.used,0);assert.equal(reset.newsQuotaUntil,0);
+ }finally{sqlite.close()}
+});
+test('counts scheduled runs and uses later UTC reset when both days exhaust account ceiling',async()=>{
+ const {db,sqlite}=database();
+ try{
+  const when=new Date('2027-01-02T00:00:00Z');
+  for(let i=0;i<5;i++){const t=new Date(when.getTime()+i*11*60_000),j=await queueManualGeneration(db,'news',null,t);await failManualGeneration(db,j.id,'verification_failed',t);}
+  const later=new Date('2027-01-02T19:00:00Z');
+  for(let i=0;i<5;i++){const t=new Date(later.getTime()+i*11*60_000),j=await queueManualGeneration(db,'news',null,t);await failManualGeneration(db,j.id,'verification_failed',t);}
+  const limits=await getManualAvailability(db,new Date('2027-01-02T20:00:00Z'));
+  assert.equal(limits.used,5);
+  assert.equal(new Date(limits.newsQuotaUntil).toISOString(),'2027-01-03T18:30:00.000Z');
+  assert.equal(limits.digestQuotaUntil,limits.newsQuotaUntil);
+ }finally{sqlite.close()}
 });

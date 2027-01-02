@@ -70,18 +70,68 @@ class AutomationTests(unittest.TestCase):
     def test_generation_and_independent_verification(self):
         candidate={"kind":"news","title":"Example software release","evidence":EVIDENCE}
         article={"title":"Developer software release includes documentation","summary":"A research team announced a software release for developers with a setup guide and documentation page.","paragraphs":[
-            {"section":"introduction","text":"The research team says it has announced a new software release targeted at developers.","evidence":"The research team announced a new developer software release."},
-            {"section":"development","text":"The published announcement describes a guide for setup together with a documentation page.","evidence":"The announcement describes a setup guide and a documentation page."}]}
+            {"section":"introduction","text":"The research team says it has announced a new software release targeted at developers.","evidence_id":1},
+            {"section":"development","text":"The published announcement describes a guide for setup together with a documentation page.","evidence_id":1}]}
         class Fake:
             def __init__(self,results): self.results=results;self.calls=0
             def ask(self,*args): self.calls+=1;return self.results.pop(0)
         ai=Fake([article,{"approved":True}])
-        self.assertTrue(daily.draft_and_verify(ai,candidate)["verified"]);self.assertEqual(ai.calls,2)
+        result=daily.draft_and_verify(ai,candidate);self.assertTrue(result["verified"]);self.assertEqual(ai.calls,2)
+        self.assertTrue(all(p["evidence"] in EVIDENCE for p in result["paragraphs"]))
         ai=Fake([article,{"approved":False}])
         with self.assertRaisesRegex(daily.PipelineError,"verification_failed"):daily.draft_and_verify(ai,candidate)
-        ai=Fake([{**article,"paragraphs":[{**x,"evidence":"Fake unsupported statement"} for x in article["paragraphs"]]}])
+        ai=Fake([{**article,"paragraphs":[{**x,"evidence_id":999} for x in article["paragraphs"]]}])
         with self.assertRaisesRegex(daily.PipelineError,"verification_failed"):daily.draft_and_verify(ai,candidate)
         self.assertEqual(ai.calls,1)
+    def test_manual_news_real_worker_pipeline_uses_evidence_ids_and_preserves_independent_audit(self):
+        from copy import deepcopy
+        request_id="a"*8+"-"+"b"*4+"-"+"c"*4+"-"+"d"*4+"-"+"e"*12
+        candidate={"kind":"news","title":"Example software release","publisher":"arXiv (preprint)","evidence":EVIDENCE}
+        draft={"title":"Preprint describes developer software release","summary":"A research preprint describes an announced developer software release along with a setup guide and documentation page.","paragraphs":[
+            {"section":"introduction","text":"The preprint describes a research team announcing a new piece of software aimed at developers.","evidence_id":1},
+            {"section":"development","text":"The source also directs readers to a setup guide and documentation for the new developer software.","evidence_id":1}]}
+        class FixtureAI:
+            def __init__(self,approved=True):
+                self.budget=daily.Budget()
+                self.approved=approved
+            def ask(self,system,data,max_output):
+                self.budget.reserve([{"content":system},{"content":daily.json.dumps(data,ensure_ascii=False)}],max_output)
+                if system==daily.SYSTEM_GENERATE:
+                    assert "evidence" not in data
+                    assert data["evidence_passages"][0]["id"]==1
+                    assert all(p["text"] in EVIDENCE for p in data["evidence_passages"])
+                    return deepcopy(draft)
+                assert system==daily.SYSTEM_VERIFY
+                assert data["source"]==candidate
+                assert all(p["evidence"] in EVIDENCE for p in data["article"]["paragraphs"])
+                return {"approved":self.approved}
+        def run_fixture(approved):
+            api_calls=[]
+            def api(payload):
+                api_calls.append(payload)
+                return {"manual_claim":{"status":"collecting","kind":"news"},"manual_reserve":{"status":"reserved","mode":"draft","candidate":candidate,"budget":daily.DAILY_BUDGET,"model":daily.MODEL,"maxCalls":daily.MAX_CALLS},"manual_complete":{"status":"draft","title":"Verified draft","articleId":"test-only"},"manual_fail":{"status":"failed"}}[payload["action"]]
+            ai=FixtureAI(approved)
+            with patch.object(daily,"news_candidates",return_value=[candidate]),patch.object(daily,"get_photo",return_value=(None,None)):
+                result=daily.manual_job(api,ai,request_id)
+            self.assertEqual(ai.budget.calls,2)
+            self.assertLessEqual(ai.budget.reserved,daily.DAILY_BUDGET)
+            return result,api_calls
+        ok,calls=run_fixture(True)
+        self.assertEqual(ok,0)
+        self.assertEqual([c["action"] for c in calls],["manual_claim","manual_reserve","manual_complete"])
+        self.assertTrue(calls[-1]["article"]["verified"])
+        failed,calls=run_fixture(False)
+        self.assertEqual(failed,1)
+        self.assertEqual([c["action"] for c in calls],["manual_claim","manual_reserve","manual_fail"])
+        self.assertEqual(calls[-1]["reason"],"verification_failed")
+
+    def test_numbered_evidence_is_exact_and_bounded_even_with_unicode_and_short_tail(self):
+        source=daily.clean(("A paper describes an example experiment with a system and reports a finding.  "*40)+"尾巴")
+        snippets=daily.evidence_passages(source)
+        self.assertTrue(all(18<=len(x)<=180 and x in source for x in snippets))
+        self.assertTrue(snippets[-1].endswith("尾巴"))
+        self.assertTrue(all(len(x.encode("utf-8"))<=900 for x in snippets))
+
     def test_disabled_never_calls_network(self):
         with patch.dict(os.environ,{"ORBYTE_AUTOMATION_ENABLED":"false"},clear=True),patch.object(daily,"request") as req:
             self.assertEqual(daily.run(True),0);req.assert_not_called()
